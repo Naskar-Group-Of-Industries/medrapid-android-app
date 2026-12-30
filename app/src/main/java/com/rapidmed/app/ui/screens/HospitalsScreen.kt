@@ -43,8 +43,8 @@ fun HospitalsScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("EMERGENCY BAY NETWORK • ${selectedCity.name.uppercase()}", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("Hospitals & Live ER Doctors", color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
+                Text("LISTED HOSPITALS • ${selectedCity.name.uppercase()}", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Hospitals & Emergency Doctors", color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
             }
         }
 
@@ -87,7 +87,7 @@ fun HospitalsScreen(
                         Spacer(Modifier.width(8.dp))
                         Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
                             Text(
-                                text = "${hospital.icuBedsFree} ICU Free",
+                                text = "${hospital.icuBedsFree} ICU Beds",
                                 color = PureBlack,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -100,12 +100,12 @@ fun HospitalsScreen(
                     Surface(color = SoftGreyBg, shape = RoundedCornerShape(16.dp)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "DOCTORS ON EMERGENCY BAY (${hospital.erDoctors.size})",
+                                text = "EMERGENCY DOCTORS ON DUTY (${hospital.emergencyDoctors.size})",
                                 color = MidGrey,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            hospital.erDoctors.forEachIndexed { idx, doc ->
+                            hospital.emergencyDoctors.forEachIndexed { idx, doc ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -122,7 +122,7 @@ fun HospitalsScreen(
                                         Text(doc.shift, color = PureBlack, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     }
                                 }
-                                if (idx < hospital.erDoctors.lastIndex) {
+                                if (idx < hospital.emergencyDoctors.lastIndex) {
                                     HorizontalDivider(color = HairlineGrey)
                                 }
                             }
@@ -144,7 +144,7 @@ fun HospitalsScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("ER Appointment", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Priority Bed", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }

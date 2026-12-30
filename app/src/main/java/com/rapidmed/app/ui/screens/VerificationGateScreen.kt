@@ -193,7 +193,7 @@ fun VerificationGateScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    PolicyParagraph("1. Zero-Upfront Emergency Dispatch", "RapidMed dispatches ambulances, on-board nurses, priority ER appointments, and critical emergency physicians with ₹0 payment collected during an active medical emergency.")
+                    PolicyParagraph("1. Zero-Upfront Emergency Dispatch", "RapidMed dispatches ambulances, on-board nurses, priority hospital admission beds, and emergency doctors with ₹0 payment collected during an active medical emergency.")
                     PolicyParagraph("2. Mandatory 24-Hour Settlement", "By accepting these terms, you legally undertake to settle the full dispatch invoice within 24 hours (or within your active RapidMed Pass window) via UPI, card, or partner hospital desk billing.")
                     PolicyParagraph("3. Verified Identity & Anti-Default Protection", "Your OTP-verified mobile number and device remain bound to this account. If an invoice remains unpaid beyond 24 hours, pre-authorized UPI AutoPay backup (if enabled) may settle the balance automatically.")
                     PolicyParagraph("4. No Self-Deletion of Accounts", "Self-service account deletion is disabled inside the app to prevent abandonment of unpaid emergency invoices. Account closure requests are processed only after all pending dues are cleared by writing to ${SupportConfig.SUPPORT_EMAIL}.")
@@ -223,7 +223,6 @@ private fun WelcomeHeroStep(
             .padding(horizontal = 24.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Brand Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -253,7 +252,6 @@ private fun WelcomeHeroStep(
             }
         }
 
-        // Editorial Monochrome Visual Centerpiece
         Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Surface(
                 color = PureBlack,
@@ -292,7 +290,7 @@ private fun WelcomeHeroStep(
                     )
 
                     Text(
-                        text = "Dispatch an ambulance like a cab, view live ER Bay doctors, and settle bills within 24 hours—never during a panic.",
+                        text = "Book an ambulance like a cab, check available hospital emergency doctors, and settle bills within 24 hours—never during a panic.",
                         color = PureWhite.copy(alpha = 0.72f),
                         fontSize = 13.5.sp,
                         lineHeight = 20.sp
@@ -300,15 +298,13 @@ private fun WelcomeHeroStep(
                 }
             }
 
-            // 3 Minimalist Value Highlights
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HighlightStrip(Icons.Rounded.Speed, "4-Minute Avg Dispatch", "Live GPS street routing & turn-by-turn tracking")
-                HighlightStrip(Icons.Rounded.MedicalServices, "Live ER Bay Doctors & On-Board Care", "Optional nurse, priority ER slot & critical MD dispatch")
+                HighlightStrip(Icons.Rounded.Speed, "4-Minute Avg Dispatch", "Exact GPS pickup & live turn-by-turn tracking")
+                HighlightStrip(Icons.Rounded.MedicalServices, "Emergency Doctors & On-Board Care", "Optional nurse, priority hospital bed & doctor dispatch")
                 HighlightStrip(Icons.Rounded.VerifiedUser, "₹0 Upfront • 24-Hour Post-Pay", "Verify once via OTP and never stall at checkout")
             }
         }
 
-        // Bottom CTAs
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onSignUp,
@@ -357,7 +353,6 @@ private fun AuthAndOtpStep(
             .padding(horizontal = 24.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Top Navigation Bar + Step Progress
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -377,7 +372,6 @@ private fun AuthAndOtpStep(
         }
 
         if (!otpSent) {
-            // Segmented Sign Up / Sign In Switch
             Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(4.dp)) {
                     SegmentTab("Sign Up", selected = isSignUpMode, onClick = { onSwitchMode(true) }, modifier = Modifier.weight(1f))
@@ -479,7 +473,6 @@ private fun AuthAndOtpStep(
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
             }
         } else {
-            // Sleek 4-Box OTP Verification Sub-Step
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
                     Text(
@@ -504,7 +497,6 @@ private fun AuthAndOtpStep(
                 )
             }
 
-            // Custom 4-Box Monochrome OTP Input
             BasicTextField(
                 value = otpCode,
                 onValueChange = onOtpCodeChange,
@@ -601,7 +593,6 @@ private fun TermsCommitmentStep(
             .padding(horizontal = 24.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header + Step 2/2 indicator
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -636,7 +627,6 @@ private fun TermsCommitmentStep(
             )
         }
 
-        // Visual 3-Stage Flow Strip (₹0 Now -> ER Care -> Pay in 24h)
         Surface(color = PureBlack, shape = RoundedCornerShape(20.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 12.dp),
@@ -645,13 +635,12 @@ private fun TermsCommitmentStep(
             ) {
                 FlowBadge("₹0 Now", "Instant Dispatch")
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MidGrey, modifier = Modifier.size(18.dp))
-                FlowBadge("ER Care", "Live Handover")
+                FlowBadge("Hospital", "Safe Handover")
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MidGrey, modifier = Modifier.size(18.dp))
                 FlowBadge("24 Hours", "Settle Bill")
             }
         }
 
-        // Clean Terms Summary Card
         Surface(
             color = SoftGreyBg,
             shape = RoundedCornerShape(20.dp),
@@ -661,7 +650,7 @@ private fun TermsCommitmentStep(
                 CommitmentPoint(
                     icon = Icons.Rounded.Schedule,
                     title = "Mandatory 24-Hour Settlement",
-                    body = "Settle your ambulance, nurse, ER slot, or doctor dispatch bill within 24 hours of completion."
+                    body = "Settle your ambulance, nurse, priority bed, or doctor dispatch bill within 24 hours of completion."
                 )
                 HorizontalDivider(color = HairlineGrey)
                 CommitmentPoint(
@@ -681,7 +670,6 @@ private fun TermsCommitmentStep(
             }
         }
 
-        // UPI AutoPay Optional Safety Backup
         Surface(
             color = PureWhite,
             shape = RoundedCornerShape(18.dp),
@@ -711,7 +699,6 @@ private fun TermsCommitmentStep(
             }
         }
 
-        // Digital Signature Confirmation Card
         Surface(
             color = if (termsAccepted) SoftGreyBg else PureWhite,
             shape = RoundedCornerShape(18.dp),

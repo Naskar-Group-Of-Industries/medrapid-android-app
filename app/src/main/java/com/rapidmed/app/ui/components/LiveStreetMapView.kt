@@ -14,6 +14,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.rapidmed.app.data.LatLngPoint
 import com.rapidmed.app.data.SupportConfig
 import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
@@ -21,6 +22,7 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import java.io.File
@@ -28,8 +30,12 @@ import java.io.File
 @Composable
 fun LiveStreetMapView(
     centerTarget: LatLngPoint,
+    targetZoom: Double,
     cameraMoveTrigger: Int,
+    zoomDeltaTrigger: Int,
+    zoomDeltaValue: Double,
     pickupCoord: LatLngPoint,
+    userExactGpsCoord: LatLngPoint?,
     hospitalCoord: LatLngPoint,
     hospitalLabel: String,
     nearbyAmbulances: List<LatLngPoint>,
@@ -37,35 +43,50 @@ fun LiveStreetMapView(
     routePoints: List<LatLngPoint>,
     isPickOnMapMode: Boolean,
     onMapCenterChanged: (LatLngPoint) -> Unit,
+    onMapSingleTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val pickupIcon = remember { createCirclePinDrawable(context) }
+    val userGpsIcon = remember { createLiveUserDotDrawable(context) }
     val hospitalIcon = remember { createHospitalPinDrawable(context) }
     val ambIcon = remember { createAmbulancePinDrawable(context, isLive = false) }
     val liveAmbIcon = remember { createAmbulancePinDrawable(context, isLive = true) }
 
-    var lastTrigger by remember { mutableIntStateOf(-1) }
+    var lastCameraTrigger by remember { mutableIntStateOf(-1) }
+    var lastZoomDeltaTrigger by remember { mutableIntStateOf(0) }
+
     val currentPickMode by rememberUpdatedState(isPickOnMapMode)
     val currentCenterCallback by rememberUpdatedState(onMapCenterChanged)
+    val currentTapCallback by rememberUpdatedState(onMapSingleTap)
+
+    val mapEventsOverlay = remember {
+        MapEventsOverlay(object : MapEventsReceiver {
+            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                if (!currentPickMode) {
+                    currentTapCallback()
+                }
+                return true
+            }
+
+            override fun longPressHelper(p: GeoPoint?): Boolean = false
+        })
+    }
 
     val mapView = remember {
-        // Android 14/15 safe scoped cache + compliant OpenStreetMap User-Agent (ZERO API keys required!)
         val osmdroidBase = File(context.cacheDir, "osmdroid")
         val osmdroidTiles = File(osmdroidBase, "tiles")
         osmdroidTiles.mkdirs()
 
         Configuration.getInstance().apply {
-            userAgentValue = "RapidMedApp/4.0 (Android; ${SupportConfig.SUPPORT_EMAIL})"
+            userAgentValue = "RapidMedApp/5.0 (Android; ${SupportConfig.SUPPORT_EMAIL})"
             osmdroidBasePath = osmdroidBase
             osmdroidTileCache = osmdroidTiles
         }
 
         MapView(context).apply {
-            // Free, zero-API-key OpenStreetMap standard tiles
             setTileSource(TileSourceFactory.MAPNIK)
 
-            // Apply Uber-style crisp minimalist monochrome filter to map tiles ONLY
             val satMatrix = ColorMatrix().apply { setSaturation(0f) }
             val contrast = 1.06f
             val brightness = 16f
@@ -84,9 +105,9 @@ fun LiveStreetMapView(
 
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            minZoomLevel = 11.0
-            maxZoomLevel = 19.0
-            controller.setZoom(15.2)
+            minZoomLevel = 10.5
+            maxZoomLevel = 19.5
+            controller.setZoom(targetZoom)
             controller.setCenter(GeoPoint(centerTarget.lat, centerTarget.lon))
 
             addMapListener(object : MapListener {
@@ -115,14 +136,23 @@ fun LiveStreetMapView(
         factory = { mapView },
         modifier = modifier,
         update = { view ->
-            if (lastTrigger != cameraMoveTrigger) {
-                lastTrigger = cameraMoveTrigger
-                view.controller.animateTo(GeoPoint(centerTarget.lat, centerTarget.lon))
+            if (lastCameraTrigger != cameraMoveTrigger) {
+                lastCameraTrigger = cameraMoveTrigger
+                view.controller.animateTo(GeoPoint(centerTarget.lat, centerTarget.lon), targetZoom, 450L)
+            }
+
+            if (lastZoomDeltaTrigger != zoomDeltaTrigger) {
+                lastZoomDeltaTrigger = zoomDeltaTrigger
+                val nextZoom = (view.zoomLevelDouble + zoomDeltaValue).coerceIn(10.5, 19.5)
+                view.controller.setZoom(nextZoom)
             }
 
             view.overlays.clear()
 
-            // 1. Real Road Route Polyline
+            // 0. Tap-to-enlarge event receiver (always underneath markers)
+            view.overlays.add(mapEventsOverlay)
+
+            // 1. Road Route Polyline
             if (routePoints.size >= 2) {
                 val geoPts = routePoints.map { GeoPoint(it.lat, it.lon) }
 
@@ -145,7 +175,19 @@ fun LiveStreetMapView(
                 view.overlays.add(mainLine)
             }
 
-            // 2. Pickup Pin
+            // 2. Exact Live User GPS Dot (if locked)
+            if (userExactGpsCoord != null) {
+                val userDot = Marker(view).apply {
+                    position = GeoPoint(userExactGpsCoord.lat, userExactGpsCoord.lon)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = userGpsIcon
+                    title = "Your Exact Location"
+                    setInfoWindow(null)
+                }
+                view.overlays.add(userDot)
+            }
+
+            // 3. Pickup Pin (hidden while dragging map center pin)
             if (!isPickOnMapMode) {
                 val pickupMarker = Marker(view).apply {
                     position = GeoPoint(pickupCoord.lat, pickupCoord.lon)
@@ -157,7 +199,7 @@ fun LiveStreetMapView(
                 view.overlays.add(pickupMarker)
             }
 
-            // 3. Hospital Marker
+            // 4. Hospital Marker
             val hospitalMarker = Marker(view).apply {
                 position = GeoPoint(hospitalCoord.lat, hospitalCoord.lon)
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -167,7 +209,7 @@ fun LiveStreetMapView(
             }
             view.overlays.add(hospitalMarker)
 
-            // 4. Nearby Idle Ambulances OR Live Moving Ambulance
+            // 5. Idle Ambulances OR Live Moving Ambulance
             if (liveAmbulanceCoord != null) {
                 val liveMarker = Marker(view).apply {
                     position = GeoPoint(liveAmbulanceCoord.lat, liveAmbulanceCoord.lon)
@@ -194,6 +236,45 @@ fun LiveStreetMapView(
     )
 }
 
+private fun createLiveUserDotDrawable(context: Context): BitmapDrawable {
+    val size = 76
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cx = size / 2f
+    val cy = size / 2f
+
+    // Accuracy outer halo
+    val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(42, 10, 10, 10)
+        style = Paint.Style.FILL
+    }
+    c.drawCircle(cx, cy, 34f, halo)
+
+    // Crisp dark ring border
+    val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(95, 10, 10, 10)
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+    c.drawCircle(cx, cy, 33f, ring)
+
+    // White inner border
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    c.drawCircle(cx, cy, 14f, white)
+
+    // Jet black GPS core
+    val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.parseColor("#0A0A0A")
+        style = Paint.Style.FILL
+    }
+    c.drawCircle(cx, cy, 9f, core)
+
+    return BitmapDrawable(context.resources, bmp)
+}
+
 private fun createCirclePinDrawable(context: Context): BitmapDrawable {
     val size = 56
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -202,22 +283,22 @@ private fun createCirclePinDrawable(context: Context): BitmapDrawable {
     val cy = size / 2f
 
     val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.argb(40, 10, 10, 10)
+        color = android.graphics.Color.argb(38, 10, 10, 10)
         style = Paint.Style.FILL
     }
-    c.drawCircle(cx, cy, 26f, haloPaint)
+    c.drawCircle(cx, cy, 25f, haloPaint)
 
     val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
         style = Paint.Style.FILL
     }
-    c.drawCircle(cx, cy, 16f, whitePaint)
+    c.drawCircle(cx, cy, 15f, whitePaint)
 
     val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.parseColor("#0A0A0A")
         style = Paint.Style.FILL
     }
-    c.drawCircle(cx, cy, 10f, corePaint)
+    c.drawCircle(cx, cy, 9f, corePaint)
 
     return BitmapDrawable(context.resources, bmp)
 }

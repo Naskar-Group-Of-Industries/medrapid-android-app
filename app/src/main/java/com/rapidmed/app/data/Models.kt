@@ -19,10 +19,10 @@ data class RouteResult(
     val durationSeconds: Int
 )
 
-data class ErDoctor(
+data class EmergencyDoctor(
     val name: String,
     val specialty: String,
-    val shift: String = "On ER Bay"
+    val shift: String = "On Duty Now"
 )
 
 data class Hospital(
@@ -31,9 +31,9 @@ data class Hospital(
     val area: String,
     val distanceKm: Double,
     val icuBedsFree: Int,
-    val erWaitMins: Int,
+    val emergencyWaitMins: Int,
     val location: LatLngPoint,
-    val erDoctors: List<ErDoctor>
+    val emergencyDoctors: List<EmergencyDoctor>
 )
 
 data class CityNetwork(
@@ -62,7 +62,7 @@ data class MembershipPlan(
     val badge: String?,
     val baseFareDiscountPct: Int,
     val nursePrice: Int,
-    val erAppointmentPrice: Int,
+    val priorityBedPrice: Int,
     val criticalDoctorPrice: Int,
     val settlementWindowHours: Int,
     val perks: List<String>
@@ -81,7 +81,7 @@ enum class TripPhase {
     SEARCHING,
     ARRIVING_TO_PICKUP,
     EN_ROUTE_TO_HOSPITAL,
-    ARRIVED_AT_ER
+    ARRIVED_AT_HOSPITAL
 }
 
 data class ActiveRideSession(
@@ -105,7 +105,7 @@ data class PostPayInvoice(
     val ambulanceTitle: String,
     val vehiclePlate: String,
     val includeNurse: Boolean,
-    val includeEmergencyAppt: Boolean,
+    val includePriorityBed: Boolean,
     val includeCriticalDoctor: Boolean,
     val planName: String,
     val totalAmount: Int,

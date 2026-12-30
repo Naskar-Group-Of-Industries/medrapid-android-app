@@ -67,7 +67,7 @@ object LocalStorage {
                 put("ambulanceTitle", inv.ambulanceTitle)
                 put("vehiclePlate", inv.vehiclePlate)
                 put("includeNurse", inv.includeNurse)
-                put("includeEmergencyAppt", inv.includeEmergencyAppt)
+                put("includePriorityBed", inv.includePriorityBed)
                 put("includeCriticalDoctor", inv.includeCriticalDoctor)
                 put("planName", inv.planName)
                 put("totalAmount", inv.totalAmount)
@@ -99,7 +99,7 @@ object LocalStorage {
                         ambulanceTitle = obj.getString("ambulanceTitle"),
                         vehiclePlate = obj.getString("vehiclePlate"),
                         includeNurse = obj.optBoolean("includeNurse", false),
-                        includeEmergencyAppt = obj.optBoolean("includeEmergencyAppt", false),
+                        includePriorityBed = obj.optBoolean("includePriorityBed", obj.optBoolean("includeEmergencyAppt", false)),
                         includeCriticalDoctor = obj.optBoolean("includeCriticalDoctor", false),
                         planName = obj.optString("planName", "Pay-Per-Use"),
                         totalAmount = obj.getInt("totalAmount"),

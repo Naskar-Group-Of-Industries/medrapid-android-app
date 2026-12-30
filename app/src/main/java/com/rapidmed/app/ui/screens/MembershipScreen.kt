@@ -37,7 +37,7 @@ fun MembershipScreen(
                 Text("RAPIDMED PASS", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("6 Membership Plans", color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
                 Text(
-                    "Starting at ₹500/month. Unlock free on-board nurses, priority ER appointments, and doctor-in-ambulance dispatch.",
+                    "Starting at ₹500/month. Unlock free on-board nurses, priority hospital beds, and doctor-in-ambulance dispatch.",
                     color = DarkGrey,
                     fontSize = 13.sp
                 )

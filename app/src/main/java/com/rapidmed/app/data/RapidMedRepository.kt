@@ -21,13 +21,13 @@ object RapidMedRepository {
         badge = null,
         baseFareDiscountPct = 0,
         nursePrice = 699,
-        erAppointmentPrice = 999,
+        priorityBedPrice = 999,
         criticalDoctorPrice = 2499,
         settlementWindowHours = 24,
         perks = listOf(
             "Zero upfront emergency dispatch (24h post-pay)",
             "Special On-Board Nurse: ₹699 per trip",
-            "Special Emergency Appointment: ₹999",
+            "Priority Emergency Admission: ₹999",
             "Critical Doctor-in-Ambulance: ₹2,499"
         )
     )
@@ -41,12 +41,12 @@ object RapidMedRepository {
             badge = "STARTER",
             baseFareDiscountPct = 0,
             nursePrice = 0,
-            erAppointmentPrice = 749,
+            priorityBedPrice = 749,
             criticalDoctorPrice = 1799,
             settlementWindowHours = 24,
             perks = listOf(
                 "Special On-Board Nurse: FREE (₹0)",
-                "25% off Special Emergency Appointment (₹749)",
+                "25% off Priority Emergency Admission (₹749)",
                 "Priority Doctor-in-Ambulance at ₹1,799",
                 "24-hour zero-upfront emergency settlement"
             )
@@ -59,13 +59,13 @@ object RapidMedRepository {
             badge = null,
             baseFareDiscountPct = 5,
             nursePrice = 0,
-            erAppointmentPrice = 499,
+            priorityBedPrice = 499,
             criticalDoctorPrice = 1299,
             settlementWindowHours = 24,
             perks = listOf(
                 "5% off all ambulance base fares",
                 "Unlimited FREE On-Board Nurse (₹0)",
-                "50% off Special ER Appointments (₹499)",
+                "50% off Priority Emergency Admission (₹499)",
                 "Priority Doctor-in-Ambulance at ₹1,299"
             )
         ),
@@ -77,13 +77,13 @@ object RapidMedRepository {
             badge = "POPULAR",
             baseFareDiscountPct = 10,
             nursePrice = 0,
-            erAppointmentPrice = 499,
+            priorityBedPrice = 499,
             criticalDoctorPrice = 999,
             settlementWindowHours = 24,
             perks = listOf(
                 "10% off all ambulance dispatches",
                 "Unlimited FREE On-Board Nurse for 4 members",
-                "Priority ER Bay pre-alert & ₹499 ER slot",
+                "Instant hospital pre-alert & ₹499 Priority Bed",
                 "Exclusive Doctor-in-Ambulance at ₹999"
             )
         ),
@@ -95,12 +95,12 @@ object RapidMedRepository {
             badge = "CARDIAC PRIORITY",
             baseFareDiscountPct = 15,
             nursePrice = 0,
-            erAppointmentPrice = 0,
+            priorityBedPrice = 0,
             criticalDoctorPrice = 499,
             settlementWindowHours = 36,
             perks = listOf(
                 "15% off Cardiac ICU & Trauma fleet",
-                "Unlimited FREE On-Board Nurse & FREE ER Appointments",
+                "Unlimited FREE Nurse & FREE Priority Emergency Bed",
                 "Uncontrollable Patient Doctor Dispatch at ₹499",
                 "Extended 36-hour post-emergency settlement"
             )
@@ -113,12 +113,12 @@ object RapidMedRepository {
             badge = "PRIORITY FLEET",
             baseFareDiscountPct = 20,
             nursePrice = 0,
-            erAppointmentPrice = 0,
+            priorityBedPrice = 0,
             criticalDoctorPrice = 0,
             settlementWindowHours = 48,
             perks = listOf(
                 "20% off all ambulance tiers • Zero surge",
-                "FREE On-Board Nurse & FREE ER Appointments",
+                "FREE On-Board Nurse & FREE Priority Admission",
                 "FREE Doctor-in-Ambulance for critical cases",
                 "Extended 48-hour post-emergency settlement"
             )
@@ -131,13 +131,13 @@ object RapidMedRepository {
             badge = "BLACK TIER",
             baseFareDiscountPct = 35,
             nursePrice = 0,
-            erAppointmentPrice = 0,
+            priorityBedPrice = 0,
             criticalDoctorPrice = 0,
             settlementWindowHours = 72,
             perks = listOf(
                 "35% off all ICU & Trauma dispatches",
-                "Guaranteed Trauma Van + ER Physician on standby",
-                "100% FREE Nurse, ER Appointments & Doctor Dispatch",
+                "Guaranteed Trauma Van + Senior Doctor on standby",
+                "100% FREE Nurse, Priority Bed & Doctor Dispatch",
                 "72-hour concierge post-emergency billing"
             )
         )
@@ -188,12 +188,12 @@ object RapidMedRepository {
                     area = "Ghungoor, Silchar",
                     distanceKm = 4.8,
                     icuBedsFree = 12,
-                    erWaitMins = 3,
+                    emergencyWaitMins = 3,
                     location = LatLngPoint(24.7758, 92.7945),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. A. Debnath", "Emergency Trauma MD"),
-                        ErDoctor("Dr. R. Choudhury", "Critical Care Physician"),
-                        ErDoctor("Dr. S. Laskar", "Cardiac Emergency")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. A. Debnath", "Emergency Trauma MD"),
+                        EmergencyDoctor("Dr. R. Choudhury", "Critical Care Physician"),
+                        EmergencyDoctor("Dr. S. Laskar", "Cardiac Emergency")
                     )
                 ),
                 Hospital(
@@ -202,11 +202,11 @@ object RapidMedRepository {
                     area = "Meherpur, Silchar",
                     distanceKm = 2.3,
                     icuBedsFree = 7,
-                    erWaitMins = 2,
+                    emergencyWaitMins = 2,
                     location = LatLngPoint(24.8055, 92.8012),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. P. Bhattacharjee", "Emergency Medicine"),
-                        ErDoctor("Dr. M. Das", "Cardiologist (ER Bay)")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. P. Bhattacharjee", "Emergency Medicine"),
+                        EmergencyDoctor("Dr. M. Das", "Emergency Cardiologist")
                     )
                 ),
                 Hospital(
@@ -215,11 +215,11 @@ object RapidMedRepository {
                     area = "Hospital Road, Silchar",
                     distanceKm = 1.9,
                     icuBedsFree = 5,
-                    erWaitMins = 2,
+                    emergencyWaitMins = 2,
                     location = LatLngPoint(24.8195, 92.7925),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. K. Roy", "Trauma & Ortho ER"),
-                        ErDoctor("Dr. N. Paul", "Duty Medical Officer")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. K. Roy", "Trauma & Ortho Specialist"),
+                        EmergencyDoctor("Dr. N. Paul", "Duty Medical Officer")
                     )
                 )
             )
@@ -241,11 +241,11 @@ object RapidMedRepository {
                     area = "Christian Basti, GS Road",
                     distanceKm = 3.1,
                     icuBedsFree = 16,
-                    erWaitMins = 2,
+                    emergencyWaitMins = 2,
                     location = LatLngPoint(26.1560, 91.7815),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. B. Kalita", "Head of Emergency"),
-                        ErDoctor("Dr. T. Sarma", "Cardiac ICU Specialist")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. B. Kalita", "Head of Emergency"),
+                        EmergencyDoctor("Dr. T. Sarma", "Cardiac ICU Specialist")
                     )
                 ),
                 Hospital(
@@ -254,11 +254,11 @@ object RapidMedRepository {
                     area = "Six Mile, Guwahati",
                     distanceKm = 4.5,
                     icuBedsFree = 11,
-                    erWaitMins = 4,
+                    emergencyWaitMins = 4,
                     location = LatLngPoint(26.1325, 91.8054),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. H. Borah", "Neuro-Trauma ER"),
-                        ErDoctor("Dr. D. Baruah", "Emergency Physician")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. H. Borah", "Neuro-Trauma Specialist"),
+                        EmergencyDoctor("Dr. D. Baruah", "Emergency Physician")
                     )
                 )
             )
@@ -280,11 +280,11 @@ object RapidMedRepository {
                     area = "Dhakuria, Kolkata",
                     distanceKm = 3.8,
                     icuBedsFree = 19,
-                    erWaitMins = 3,
+                    emergencyWaitMins = 3,
                     location = LatLngPoint(22.5094, 88.3662),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. S. Mukherjee", "Emergency Medicine"),
-                        ErDoctor("Dr. A. Sen", "Critical Care MD")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. S. Mukherjee", "Emergency Medicine"),
+                        EmergencyDoctor("Dr. A. Sen", "Critical Care MD")
                     )
                 )
             )
@@ -306,11 +306,11 @@ object RapidMedRepository {
                     area = "Safdarjung Enclave, Ring Road",
                     distanceKm = 5.4,
                     icuBedsFree = 22,
-                    erWaitMins = 5,
+                    emergencyWaitMins = 5,
                     location = LatLngPoint(28.5672, 77.2100),
-                    erDoctors = listOf(
-                        ErDoctor("Dr. V. Malhotra", "Trauma Surgery ER"),
-                        ErDoctor("Dr. P. Verma", "Emergency Medicine")
+                    emergencyDoctors = listOf(
+                        EmergencyDoctor("Dr. V. Malhotra", "Trauma Surgery Specialist"),
+                        EmergencyDoctor("Dr. P. Verma", "Emergency Medicine")
                     )
                 )
             )

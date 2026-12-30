@@ -58,7 +58,7 @@ fun RapidMedAppRoot() {
     var selectedCity by remember { mutableStateOf(RapidMedRepository.cities.first()) }
     var selectedHospital by remember(selectedCity.name) { mutableStateOf(selectedCity.hospitals.first()) }
     var activePlan by remember { mutableStateOf(LocalStorage.loadPlan(context)) }
-    var includeEmergencyAppt by remember { mutableStateOf(false) }
+    var includePriorityBed by remember { mutableStateOf(false) }
     var showCityPicker by remember { mutableStateOf(false) }
     var invoices by remember { mutableStateOf(LocalStorage.loadInvoices(context)) }
 
@@ -85,8 +85,8 @@ fun RapidMedAppRoot() {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.LocalHospital, contentDescription = "ER Bay") },
-                    label = { Text("ER Bay", fontWeight = FontWeight.SemiBold, maxLines = 1) },
+                    icon = { Icon(Icons.Rounded.LocalHospital, contentDescription = "Hospitals") },
+                    label = { Text("Hospitals", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = PureBlack,
                         selectedTextColor = PureBlack,
@@ -133,8 +133,8 @@ fun RapidMedAppRoot() {
                     pendingUnpaidCount = invoices.count { !it.isPaid },
                     onOpenCityPicker = { showCityPicker = true },
                     onSelectHospital = { selectedHospital = it },
-                    includeEmergencyAppt = includeEmergencyAppt,
-                    onToggleEmergencyAppt = { includeEmergencyAppt = it },
+                    includePriorityBed = includePriorityBed,
+                    onTogglePriorityBed = { includePriorityBed = it },
                     onOpenAccountBills = { selectedTab = 3 },
                     onInvoiceCreated = { newInvoice ->
                         val updated = listOf(newInvoice) + invoices
@@ -144,9 +144,9 @@ fun RapidMedAppRoot() {
                 )
                 1 -> HospitalsScreen(
                     selectedCity = selectedCity,
-                    onBookToHospital = { hospital, withErAppt ->
+                    onBookToHospital = { hospital, withPriorityBed ->
                         selectedHospital = hospital
-                        includeEmergencyAppt = withErAppt
+                        includePriorityBed = withPriorityBed
                         selectedTab = 0
                     }
                 )

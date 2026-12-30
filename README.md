@@ -1,11 +1,9 @@
-# RapidMed v4 — Native Android App
+# RapidMed v5 — Native Android App
 
 Minimalist monochrome black, white & grey emergency ambulance dispatch app.
 
-## Key Upgrades in v4
-- **Zero-API-Key Monochrome Street Map**: Switched from CARTO (which required an API key) to OpenStreetMap (`TileSourceFactory.MAPNIK`) with an Android `ColorMatrixColorFilter` for a crisp Uber-style black/white/grey street map and scoped-storage cache configuration for Android 14/15.
-- **Redesigned 3-Step Onboarding, Login/Sign Up & Terms Flow**:
-  1. Editorial minimalist Welcome landing screen (`Get Started` / `Sign In`).
-  2. Clean Sign Up & Log In screen with segmented toggle and individual 4-box OTP input.
-  3. Dedicated 24-Hour Post-Pay Legal Commitment step with visual timeline (`₹0 Now -> ER Care -> Pay in 24h`), expandable full Terms sheet, UPI AutoPay backup toggle, and digital signature card.
-- **Landing Map UI Polish**: Dark readable status bar icons (`SystemBarStyle.light`), unclipped bottom sheet, all 3 ambulance tiers visible side-by-side without scrolling, and Uber/Rapido live navigation.
+## Key Upgrades in v5
+- **Exact High-Accuracy GPS Location Tracing**: Powered by Google Play Services Fused Location Provider (`PRIORITY_HIGH_ACCURACY`) + live location updates + GPS-off detection with 1-tap Settings prompt + automatic street/locality reverse geocoding.
+- **Tap-to-Enlarge Full-Screen Map**: Tap anywhere on the street map to collapse the bottom sheet and enlarge the map full screen with zoom `+`/`-` controls; tap again or tap the floating pill to restore the sheet.
+- **Everyday Plain-English Medical Labels**: Replaced technical "ER" / "ER Bay" jargon everywhere with clear, panic-proof labels (`Hospitals`, `Emergency Doctors`, `Priority Bed`, `Hospital Alerted`, `Start Hospital Ride`).
+- **Zero-API-Key Monochrome Map**: Crisp OpenStreetMap tiles with monochrome filter + real OSRM road routing.

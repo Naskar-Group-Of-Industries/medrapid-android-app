@@ -20,7 +20,7 @@ object RoutingEngine {
                     requestMethod = "GET"
                     connectTimeout = 5000
                     readTimeout = 5000
-                    setRequestProperty("User-Agent", "RapidMedApp/4.0 (${SupportConfig.SUPPORT_EMAIL})")
+                    setRequestProperty("User-Agent", "RapidMedApp/5.0 (${SupportConfig.SUPPORT_EMAIL})")
                 }
 
                 if (conn.responseCode == 200) {
@@ -127,8 +127,8 @@ object RoutingEngine {
         val dur = (dist / 8.5).roundToInt().coerceAtLeast(90)
         val steps = listOf(
             NavTurnStep("Head along Main Avenue", "Main Avenue", (dist * 0.4).roundToInt(), "straight"),
-            NavTurnStep("Turn right toward Emergency Corridor", "Hospital Link Road", (dist * 0.4).roundToInt(), "right"),
-            NavTurnStep("Turn left into approach lane", "ER Approach", (dist * 0.2).roundToInt(), "left"),
+            NavTurnStep("Turn right toward Hospital Road", "Hospital Link Road", (dist * 0.4).roundToInt(), "right"),
+            NavTurnStep("Turn left into hospital gate", "Hospital Entrance", (dist * 0.2).roundToInt(), "left"),
             NavTurnStep("Arriving at destination", "Destination", 0, "arrive")
         )
         return RouteResult(densePoints, steps, dist, dur)
