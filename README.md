@@ -1,14 +1,13 @@
-# Naskar MedRapid — Native Android App (Kotlin + Jetpack Compose)
-**A Venture by Naskar Group Of Industries**
+# RapidMed — Native Android App (Minimalist UI v2)
 
-Native Android application for instant cab-style ambulance dispatch, live listed hospitals with Emergency Bay doctor availability, MedPass Premium membership benefits, on-board nurse service, special emergency appointments, and critical doctor-with-ambulance escalation.
+Minimalist black, white, and grey map-first emergency ambulance dispatch app built with Kotlin & Jetpack Compose.
 
-## How to Build the APK on GitHub (No PC Required)
-1. Push this unzipped folder to a GitHub repository under your **Naskar Group Of Industries** organization.
-2. Open your repository on GitHub -> tap the **Actions** tab.
-3. Click **Build Naskar MedRapid Android APK** -> tap **Run workflow** (or it starts automatically on push).
-4. Wait ~2–3 minutes for the green checkmark.
-5. Open the completed run -> scroll to **Artifacts** -> download **NaskarMedRapid-Debug-APK** and install the `.apk` on your Android phone.
+## Features
+- **Map-First Interface**: Full-bleed monochrome vector map with live floating controls and expandable bottom sheet.
+- **OTP Phone Verification & 24-Hour Post-Pay Legal Gate**: Mandatory verified mobile number and signed 24-hour settlement undertaking before first dispatch. Zero upfront payment during emergencies.
+- **No Self-Account Deletion**: Accounts cannot be self-deleted; deletion requires support clearance after all dues are settled.
+- **6 Membership Tiers**: Starting from ₹500/month up to Rapid Black (₹9,999/month).
+- **Clinical Dispatch**: Cab-style fleet selection, Live Emergency Bay doctors, Special On-Board Nurse, Special Emergency Appointments, and Uncontrollable Patient Doctor-With-Ambulance escalation.
 
-## Future Server Integration
-All mock data and pricing rules live inside `app/src/main/java/com/naskar/medrapid/data/MockRepository.kt` with a dedicated `ApiConfig` block ready for Retrofit / Firebase / REST integration in your final phase.
+## Build APK on GitHub
+Push to GitHub and run the **Build RapidMed Android APK** workflow in the **Actions** tab.

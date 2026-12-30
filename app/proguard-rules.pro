@@ -1,1 +1,1 @@
-# ProGuard rules for Naskar MedRapid
+# ProGuard rules for RapidMed

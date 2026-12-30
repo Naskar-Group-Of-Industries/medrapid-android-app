@@ -1,7 +1,8 @@
 <resources>
-    <style name="Theme.NaskarMedRapid" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#FF060913</item>
-        <item name="android:navigationBarColor">#FF060913</item>
-        <item name="android:windowBackground">#FF060913</item>
+    <style name="Theme.RapidMed" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFFFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFFFF</item>
+        <item name="android:windowBackground">#FFF6F6F6</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
