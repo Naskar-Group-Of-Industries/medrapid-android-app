@@ -67,8 +67,7 @@ fun VerificationGateScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Verify once.
-Dispatch in seconds.",
+                text = "Verify once.\nDispatch in seconds.",
                 color = PureBlack,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Black,
