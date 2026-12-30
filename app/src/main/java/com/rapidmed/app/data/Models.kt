@@ -203,3 +203,20 @@ data class PostPayInvoice(
     val dueWindowHours: Int,
     val isPaid: Boolean = false
 )
+
+@Immutable
+data class IslandBannerNotice(
+    val id: Long = System.currentTimeMillis(),
+    val title: String,
+    val subtitle: String,
+    val badge: String = "LIVE"
+)
+
+@Immutable
+data class LiveTripMetrics(
+    val remainingMins: Int = 4,
+    val remainingMeters: Int = 0,
+    val progress: Float = 0f,
+    val currentInstruction: String = "Navigating fastest emergency route",
+    val turnDirection: String = "straight"
+)

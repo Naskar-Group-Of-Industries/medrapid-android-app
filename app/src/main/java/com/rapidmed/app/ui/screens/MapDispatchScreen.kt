@@ -39,12 +39,10 @@ import androidx.core.content.ContextCompat
 import com.rapidmed.app.data.*
 import com.rapidmed.app.ui.components.LiveStreetMapView
 import com.rapidmed.app.ui.theme.*
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 @Composable
 fun MapDispatchScreen(
@@ -54,12 +52,20 @@ fun MapDispatchScreen(
     activePlan: MembershipPlan,
     planUsage: PlanUsageTracker,
     pendingUnpaidCount: Int,
+    rideSession: ActiveRideSession?,
+    activeNavRoute: RouteResult?,
+    liveAmbulanceCoord: LatLngPoint?,
+    liveMetrics: LiveTripMetrics,
     onOpenCityPicker: () -> Unit,
     onSelectHospital: (Hospital) -> Unit,
     includePriorityBed: Boolean,
     onTogglePriorityBed: (Boolean) -> Unit,
     onOpenAccountBills: () -> Unit,
-    onDispatchCreated: (PostPayInvoice, CalculatedDispatchPricing) -> Unit
+    onStartRideDispatch: (PostPayInvoice, CalculatedDispatchPricing, LatLngPoint, LatLngPoint) -> Unit,
+    onStartHospitalLeg: () -> Unit,
+    onCompleteHandover: () -> Unit,
+    onCloseRideSession: () -> Unit,
+    onShowIslandNotice: (String, String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -94,15 +100,18 @@ fun MapDispatchScreen(
     var showHospitalSheet by remember { mutableStateOf(false) }
     var showPickupEditDialog by remember { mutableStateOf(false) }
 
-    // Live Uber/Rapido Navigation State
-    var rideSession by remember { mutableStateOf<ActiveRideSession?>(null) }
     var previewRoute by remember { mutableStateOf<RouteResult?>(null) }
-    var activeNavRoute by remember { mutableStateOf<RouteResult?>(null) }
-    var liveAmbulanceCoord by remember { mutableStateOf<LatLngPoint?>(null) }
-    var currentStepIndex by remember { mutableIntStateOf(0) }
-    var remainingMeters by remember { mutableIntStateOf(0) }
-    var remainingMins by remember { mutableIntStateOf(4) }
-    var routeProgress by remember { mutableFloatStateOf(0f) }
+
+    // Smoothly follow moving ambulance during live dispatch
+    var lastFollowedCoord by remember { mutableStateOf<LatLngPoint?>(null) }
+    LaunchedEffect(liveAmbulanceCoord) {
+        if (liveAmbulanceCoord != null && rideSession != null && liveAmbulanceCoord != lastFollowedCoord) {
+            lastFollowedCoord = liveAmbulanceCoord
+            mapCameraTarget = liveAmbulanceCoord
+            targetZoom = 16.0
+            cameraTrigger++
+        }
+    }
 
     fun triggerExactGpsLock(movePickupToGps: Boolean = true) {
         isLocatingGps = true
@@ -114,7 +123,9 @@ fun MapDispatchScreen(
                 if (movePickupToGps && rideSession == null) {
                     pickupCoord = fix.point
                     scope.launch {
-                        pickupAddress = LocationHelper.reverseGeocodeAddress(context, fix.point)
+                        val addr = LocationHelper.reverseGeocodeAddress(context, fix.point)
+                        pickupAddress = addr
+                        onShowIslandNotice("Exact GPS Locked", addr, "GPS")
                     }
                 }
                 mapCameraTarget = fix.point
@@ -173,73 +184,6 @@ fun MapDispatchScreen(
         }
     }
 
-    LaunchedEffect(rideSession?.invoice?.bookingId, rideSession?.phase) {
-        val session = rideSession ?: return@LaunchedEffect
-
-        when (session.phase) {
-            TripPhase.SEARCHING -> {
-                delay(2000)
-                rideSession = session.copy(phase = TripPhase.ARRIVING_TO_PICKUP)
-            }
-
-            TripPhase.ARRIVING_TO_PICKUP -> {
-                val route = RoutingEngine.fetchRoadRoute(session.ambulanceStartCoord, session.pickupCoord)
-                activeNavRoute = route
-                val pts = route.points
-                if (pts.isNotEmpty()) {
-                    liveAmbulanceCoord = pts.first()
-                    mapCameraTarget = pts.first()
-                    targetZoom = 16.0
-                    cameraTrigger++
-                    for (i in pts.indices) {
-                        val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
-                        routeProgress = frac
-                        liveAmbulanceCoord = pts[i]
-                        if (i % 3 == 0 || i == pts.lastIndex) {
-                            mapCameraTarget = pts[i]
-                            cameraTrigger++
-                        }
-                        remainingMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
-                        remainingMins = ((route.durationSeconds * (1f - frac)) / 60f).roundToInt().coerceAtLeast(1)
-                        val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
-                        currentStepIndex = stepIdx
-                        delay(520)
-                    }
-                }
-            }
-
-            TripPhase.EN_ROUTE_TO_HOSPITAL -> {
-                val route = RoutingEngine.fetchRoadRoute(session.pickupCoord, session.hospitalCoord)
-                activeNavRoute = route
-                val pts = route.points
-                if (pts.isNotEmpty()) {
-                    liveAmbulanceCoord = pts.first()
-                    mapCameraTarget = pts.first()
-                    targetZoom = 16.0
-                    cameraTrigger++
-                    for (i in pts.indices) {
-                        val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
-                        routeProgress = frac
-                        liveAmbulanceCoord = pts[i]
-                        if (i % 3 == 0 || i == pts.lastIndex) {
-                            mapCameraTarget = pts[i]
-                            cameraTrigger++
-                        }
-                        remainingMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
-                        remainingMins = ((route.durationSeconds * (1f - frac)) / 60f).roundToInt().coerceAtLeast(1)
-                        val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
-                        currentStepIndex = stepIdx
-                        delay(520)
-                    }
-                    rideSession = session.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
-                }
-            }
-
-            else -> Unit
-        }
-    }
-
-    // Derived quota-aware live pricing
     val livePricing = remember(selectedFleet, activePlan, planUsage, includeNurse, includePriorityBed, includeCriticalDoctor) {
         RapidMedRepository.calculateDispatchPricing(
             fleet = selectedFleet,
@@ -253,10 +197,9 @@ fun MapDispatchScreen(
 
     val freeNursesLeft = (activePlan.limits.freeNurseQuota - planUsage.freeNursesUsed).coerceAtLeast(0)
     val freeBedsLeft = (activePlan.limits.freeBedQuota - planUsage.freeBedsUsed).coerceAtLeast(0)
-    val freeDocsLeft = (activePlan.limits.freeDoctorQuota - planUsage.freeDoctorsUsed).coerceAtLeast(0)
 
     val displayedRoutePoints = when {
-        rideSession != null && activeNavRoute != null -> activeNavRoute!!.points
+        rideSession != null && activeNavRoute != null -> activeNavRoute.points
         else -> previewRoute?.points ?: emptyList()
     }
 
@@ -278,14 +221,14 @@ fun MapDispatchScreen(
                 cameraMoveTrigger = cameraTrigger,
                 zoomDeltaTrigger = zoomDeltaTrigger,
                 zoomDeltaValue = zoomDeltaValue,
-                pickupCoord = pickupCoord,
+                pickupCoord = rideSession?.pickupCoord ?: pickupCoord,
                 userExactGpsCoord = userExactGpsCoord,
-                hospitalCoord = selectedHospital.location,
-                hospitalLabel = selectedHospital.name,
+                hospitalCoord = rideSession?.hospitalCoord ?: selectedHospital.location,
+                hospitalLabel = rideSession?.invoice?.hospitalName ?: selectedHospital.name,
                 nearbyAmbulances = selectedCity.nearbyUnitOffsets,
                 liveAmbulanceCoord = if (rideSession != null) liveAmbulanceCoord else null,
                 routePoints = displayedRoutePoints,
-                isPickOnMapMode = isPickOnMapMode,
+                isPickOnMapMode = isPickOnMapMode && rideSession == null,
                 onMapCenterChanged = { draggedMapCenter = it },
                 onMapSingleTap = { isMapEnlarged = !isMapEnlarged },
                 modifier = Modifier.fillMaxSize()
@@ -314,72 +257,8 @@ fun MapDispatchScreen(
                 }
             }
 
-            // TOP OVERLAY
-            val activeSession = rideSession
-            if (activeSession != null && (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP || activeSession.phase == TripPhase.EN_ROUTE_TO_HOSPITAL)) {
-                val steps = activeNavRoute?.steps.orEmpty()
-                val currentStep = steps.getOrNull(currentStepIndex)
-                val turnIcon = when (currentStep?.direction) {
-                    "left" -> Icons.Rounded.TurnLeft
-                    "right" -> Icons.Rounded.TurnRight
-                    "arrive" -> Icons.Rounded.Flag
-                    else -> Icons.Rounded.Straight
-                }
-
-                Surface(
-                    color = PureBlack,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .shadow(12.dp, RoundedCornerShape(20.dp))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier.size(42.dp).background(Charcoal, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(turnIcon, contentDescription = null, tint = PureWhite, modifier = Modifier.size(26.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP) {
-                                    "AMBULANCE ARRIVING • ${formatDistance(remainingMeters)}"
-                                } else {
-                                    "HEADING TO HOSPITAL • ${formatDistance(remainingMeters)}"
-                                },
-                                color = MidGrey,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = currentStep?.instruction ?: "Navigating fastest route",
-                                color = PureWhite,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(color = PureWhite, shape = RoundedCornerShape(12.dp)) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text("$remainingMins", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Black)
-                                Text("min", color = DarkGrey, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            } else {
+            // TOP FLOATING HEADER (Hidden during active ride because the iOS Dynamic Island Bubble occupies the top cleanly!)
+            if (rideSession == null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -484,7 +363,7 @@ fun MapDispatchScreen(
                 }
             }
 
-            // Zoom Controls when Map is Enlarged (outside ColumnScope to avoid Kotlin 2.0 scope trap)
+            // Zoom Controls when Map is Enlarged
             if (isMapEnlarged) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -527,7 +406,7 @@ fun MapDispatchScreen(
                             Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = if (rideSession != null) "Show Trip ($remainingMins min)" else "Show Booking Panel",
+                                text = if (rideSession != null) "Show Trip (${liveMetrics.remainingMins} min)" else "Show Booking Panel",
                                 color = PureWhite,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -546,7 +425,9 @@ fun MapDispatchScreen(
                                     pickupCoord = draggedMapCenter
                                     isPickOnMapMode = false
                                     scope.launch {
-                                        pickupAddress = LocationHelper.reverseGeocodeAddress(context, draggedMapCenter)
+                                        val addr = LocationHelper.reverseGeocodeAddress(context, draggedMapCenter)
+                                        pickupAddress = addr
+                                        onShowIslandNotice("Pickup Pin Set", addr, "PIN")
                                     }
                                 } else {
                                     isPickOnMapMode = true
@@ -580,10 +461,10 @@ fun MapDispatchScreen(
                         modifier = Modifier
                             .shadow(5.dp, RoundedCornerShape(999.dp))
                             .clickable {
-                                val dest = if (rideSession!!.phase == TripPhase.ARRIVING_TO_PICKUP) {
-                                    rideSession!!.pickupCoord
+                                val dest = if (rideSession.phase == TripPhase.ARRIVING_TO_PICKUP) {
+                                    rideSession.pickupCoord
                                 } else {
-                                    rideSession!!.hospitalCoord
+                                    rideSession.hospitalCoord
                                 }
                                 openExternalNavigation(context, dest.lat, dest.lon)
                             }
@@ -654,41 +535,33 @@ fun MapDispatchScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = HairlineGrey)
 
-                    val session = rideSession
-                    if (session != null) {
+                    if (rideSession != null) {
                         ActiveRideBottomSheet(
-                            session = session,
-                            remainingMins = remainingMins,
-                            remainingMeters = remainingMeters,
-                            progress = routeProgress,
+                            session = rideSession,
+                            metrics = liveMetrics,
                             onCallDriver = {
-                                val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${session.driverPhone}"))
+                                val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${rideSession.driverPhone}"))
                                 context.startActivity(dial)
                             },
                             onShareSos = {
-                                shareSosTrip(context, session)
+                                shareSosTrip(context, rideSession)
                             },
                             onDownloadPdfBill = {
                                 scope.launch {
-                                    val res = InvoicePdfGenerator.generateAndSavePdf(context, session.invoice, verifiedUser)
-                                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                                    val res = InvoicePdfGenerator.generateAndSavePdf(context, rideSession.invoice, verifiedUser)
+                                    onShowIslandNotice(
+                                        if (res.success) "PDF Bill Saved" else "PDF Error",
+                                        res.message,
+                                        "PDF"
+                                    )
                                     if (res.success && res.uri != null) {
                                         InvoicePdfGenerator.openPdfUri(context, res.uri)
                                     }
                                 }
                             },
-                            onStartHospitalLeg = {
-                                rideSession = session.copy(phase = TripPhase.EN_ROUTE_TO_HOSPITAL)
-                            },
-                            onCompleteHandover = {
-                                rideSession = session.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
-                            },
-                            onCloseSession = {
-                                rideSession = null
-                                activeNavRoute = null
-                                liveAmbulanceCoord = null
-                                routeProgress = 0f
-                            }
+                            onStartHospitalLeg = onStartHospitalLeg,
+                            onCompleteHandover = onCompleteHandover,
+                            onCloseSession = onCloseRideSession
                         )
                     } else {
                         CompactUberBookingSheet(
@@ -734,21 +607,8 @@ fun MapDispatchScreen(
                                     dueWindowHours = activePlan.settlementWindowHours,
                                     isPaid = false
                                 )
-                                onDispatchCreated(inv, livePricing)
-
-                                val startAmb = LatLngPoint(pickupCoord.lat + 0.0075, pickupCoord.lon - 0.0055)
-                                rideSession = ActiveRideSession(
-                                    invoice = inv,
-                                    phase = TripPhase.SEARCHING,
-                                    boardingPin = "${(1000..9999).random()}",
-                                    driverName = "R. Ahmed • Paramedic Crew",
-                                    driverRating = "4.9",
-                                    driverPhone = SupportConfig.EMERGENCY_DISPATCH_PHONE,
-                                    pickupCoord = pickupCoord,
-                                    hospitalCoord = selectedHospital.location,
-                                    ambulanceStartCoord = startAmb
-                                )
                                 isPickOnMapMode = false
+                                onStartRideDispatch(inv, livePricing, pickupCoord, selectedHospital.location)
                             }
                         )
                     }
@@ -757,7 +617,7 @@ fun MapDispatchScreen(
         }
     }
 
-    // Care Options Detailed Modal (Shows Remaining Quotas Clearly!)
+    // Care Options Detailed Modal
     if (showCareModal) {
         AlertDialog(
             onDismissRequest = { showCareModal = false },
@@ -988,7 +848,6 @@ private fun CompactUberBookingSheet(
 ) {
     val freeNursesLeft = (activePlan.limits.freeNurseQuota - planUsage.freeNursesUsed).coerceAtLeast(0)
     val freeBedsLeft = (activePlan.limits.freeBedQuota - planUsage.freeBedsUsed).coerceAtLeast(0)
-    val freeDocsLeft = (activePlan.limits.freeDoctorQuota - planUsage.freeDoctorsUsed).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
@@ -996,7 +855,6 @@ private fun CompactUberBookingSheet(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Connected 2-Stop Route Card
         Surface(
             color = SoftGreyBg,
             shape = RoundedCornerShape(20.dp),
@@ -1079,7 +937,7 @@ private fun CompactUberBookingSheet(
             }
         }
 
-        // 2. Ambulance Selector with Strikethrough Original Price & Explicit % OFF Badge (For Paid Plans!)
+        // Ambulance Selector with Strikethrough Original Price & Explicit % OFF Badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1170,7 +1028,7 @@ private fun CompactUberBookingSheet(
             }
         }
 
-        // 3. Quota-Aware Care Chips
+        // Quota-Aware Care Chips
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -1211,7 +1069,7 @@ private fun CompactUberBookingSheet(
             }
         }
 
-        // 4. Fare Footer with Exact Savings Callout
+        // Fare Footer
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1288,9 +1146,7 @@ private fun CareMiniChip(
 @Composable
 private fun ActiveRideBottomSheet(
     session: ActiveRideSession,
-    remainingMins: Int,
-    remainingMeters: Int,
-    progress: Float,
+    metrics: LiveTripMetrics,
     onCallDriver: () -> Unit,
     onShareSos: () -> Unit,
     onDownloadPdfBill: () -> Unit,
@@ -1306,7 +1162,7 @@ private fun ActiveRideBottomSheet(
     ) {
         when (session.phase) {
             TripPhase.SEARCHING -> {
-                Text("MATCHING NEAREST CREW", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("MATCHING NEAREST CREW • CODE 3", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                 Text("Connecting to ${session.invoice.ambulanceTitle}...", color = PureBlack, fontSize = 19.sp, fontWeight = FontWeight.Black)
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(5.dp),
@@ -1334,9 +1190,9 @@ private fun ActiveRideBottomSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isPickupLeg) {
-                                "ARRIVING IN $remainingMins MIN • ${formatDistance(remainingMeters)}"
+                                "ARRIVING IN ${metrics.remainingMins} MIN • ${formatDistance(metrics.remainingMeters)}"
                             } else {
-                                "GOING TO HOSPITAL • $remainingMins MIN"
+                                "GOING TO HOSPITAL • ${metrics.remainingMins} MIN"
                             },
                             color = MidGrey,
                             fontSize = 10.5.sp,
@@ -1383,7 +1239,7 @@ private fun ActiveRideBottomSheet(
                 }
 
                 LinearProgressIndicator(
-                    progress = { progress.coerceIn(0.05f, 1f) },
+                    progress = { metrics.progress.coerceIn(0.05f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(5.dp),
                     color = PureBlack,
                     trackColor = FieldGrey
@@ -1458,7 +1314,6 @@ private fun ActiveRideBottomSheet(
                 }
             }
 
-            // AUTO-GENERATED BILL SUMMARY + INSTANT PDF DOWNLOAD AFTER EVERY TRIP!
             TripPhase.ARRIVED_AT_HOSPITAL -> {
                 Text("BILL GENERATED • ₹0 PAID NOW", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                 Text("Arrived at ${session.invoice.hospitalName}", color = PureBlack, fontSize = 18.sp, fontWeight = FontWeight.Black)

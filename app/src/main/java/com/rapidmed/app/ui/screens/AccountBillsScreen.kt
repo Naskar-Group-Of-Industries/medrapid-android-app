@@ -36,7 +36,13 @@ fun AccountBillsScreen(
     onSaveMedicalId: (EmergencyMedicalId) -> Unit,
     activePlan: MembershipPlan,
     invoices: List<PostPayInvoice>,
-    onPayInvoice: (String) -> Unit
+    isVoiceEnabled: Boolean,
+    isVoiceSpeaking: Boolean,
+    lastVoiceLine: String,
+    onToggleVoice: (Boolean) -> Unit,
+    onTestVoiceRadio: () -> Unit,
+    onPayInvoice: (String) -> Unit,
+    onShowIslandNotice: (String, String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -85,6 +91,77 @@ fun AccountBillsScreen(
                     InfoLine("Active Plan", activePlan.name)
                     InfoLine("UPI AutoPay Safety Backup", if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked")
                     InfoLine("Backend Sync Mode", if (BackendConfig.USE_LIVE_BACKEND) "Live Server" else "Ready (Local Sandbox)")
+                }
+            }
+        }
+
+        // GTA-Style Female Dispatch Voice Radio Control Card
+        item(key = "acc_dispatch_radio") {
+            Surface(
+                color = PureWhite,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, HairlineGrey)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier.size(38.dp).background(if (isVoiceEnabled) PureBlack else FieldGrey, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isVoiceEnabled) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VolumeOff,
+                                    contentDescription = null,
+                                    tint = if (isVoiceEnabled) PureWhite else DarkGrey,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("Central Dispatch Radio", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (isVoiceSpeaking) "Female dispatcher transmitting..." else "Female tactical voice callouts + radio chirp",
+                                    color = DarkGrey,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = isVoiceEnabled,
+                            onCheckedChange = onToggleVoice,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = PureWhite,
+                                checkedTrackColor = PureBlack,
+                                uncheckedThumbColor = PureWhite,
+                                uncheckedTrackColor = HairlineGrey
+                            )
+                        )
+                    }
+
+                    Surface(color = SoftGreyBg, shape = RoundedCornerShape(12.dp)) {
+                        Text(
+                            text = "\"$lastVoiceLine\"",
+                            color = Charcoal,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onTestVoiceRadio,
+                        border = BorderStroke(1.dp, PureBlack),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Test Dispatch Voice Radio", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -241,7 +318,7 @@ fun AccountBillsScreen(
                                         scope.launch {
                                             val result = InvoicePdfGenerator.generateAndSavePdf(context, inv, user)
                                             exportingInvoiceId = null
-                                            Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                                            onShowIslandNotice(if (result.success) "PDF Bill Saved" else "PDF Error", result.message, "PDF")
                                             if (result.success && result.uri != null) {
                                                 InvoicePdfGenerator.openPdfUri(context, result.uri)
                                             }

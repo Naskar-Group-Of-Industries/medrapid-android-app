@@ -10,6 +10,7 @@ object LocalStorage {
     private const val KEY_USAGE = "plan_usage_v7"
     private const val KEY_INVOICES = "postpay_invoices_v7"
     private const val KEY_MED_ID = "emergency_medical_id"
+    private const val KEY_VOICE_ENABLED = "gta_voice_enabled"
 
     fun saveUser(context: Context, user: VerifiedUser) {
         val json = JSONObject().apply {
@@ -182,5 +183,17 @@ object LocalStorage {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun saveVoiceEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_VOICE_ENABLED, enabled)
+            .apply()
+    }
+
+    fun isVoiceEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_VOICE_ENABLED, true)
     }
 }

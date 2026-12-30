@@ -1,8 +1,9 @@
 package com.rapidmed.app
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -24,12 +25,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rapidmed.app.data.*
+import com.rapidmed.app.ui.components.IosDynamicIslandBubble
 import com.rapidmed.app.ui.screens.*
 import com.rapidmed.app.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +66,20 @@ fun RapidMedAppRoot() {
         return
     }
 
+    // GTA-Style Female Dispatch Voice Engine (Lifecycle-managed)
+    val voiceEngine = remember { DispatchVoiceEngine(context) }
+    var isVoiceEnabled by remember { mutableStateOf(voiceEngine.isEnabled()) }
+    val isVoiceSpeaking by voiceEngine.isSpeaking.collectAsState()
+    val lastVoiceTranscript by voiceEngine.lastTranscript.collectAsState()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceEngine.shutdown()
+            LiveActivityNotificationHelper.cancel(context)
+        }
+    }
+
+    // App State
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedCity by remember { mutableStateOf(RapidMedRepository.cities.first()) }
     var selectedHospital by remember(selectedCity.name) { mutableStateOf(selectedCity.hospitals.first()) }
@@ -72,6 +90,158 @@ fun RapidMedAppRoot() {
     var includePriorityBed by remember { mutableStateOf(false) }
     var showCityPicker by remember { mutableStateOf(false) }
     var invoices by remember { mutableStateOf(LocalStorage.loadInvoices(context)) }
+
+    // Transient iOS Dynamic Island Alert Pill
+    var islandBanner by remember { mutableStateOf<IslandBannerNotice?>(null) }
+    LaunchedEffect(islandBanner?.id) {
+        if (islandBanner != null) {
+            delay(3400)
+            islandBanner = null
+        }
+    }
+
+    fun showIslandNotice(title: String, subtitle: String, badge: String = "LIVE") {
+        islandBanner = IslandBannerNotice(
+            id = System.currentTimeMillis(),
+            title = title,
+            subtitle = subtitle,
+            badge = badge
+        )
+    }
+
+    // Lifted Active Ride & Live Tracker State (persists live across ALL tabs + Dynamic Island!)
+    var rideSession by remember { mutableStateOf<ActiveRideSession?>(null) }
+    var activeNavRoute by remember { mutableStateOf<RouteResult?>(null) }
+    var liveAmbulanceCoord by remember { mutableStateOf<LatLngPoint?>(null) }
+    var liveMetrics by remember { mutableStateOf(LiveTripMetrics()) }
+
+    // Global Live Ride Simulation + GTA Female Voice Radio Callouts + Android Shade Tracker
+    LaunchedEffect(rideSession?.invoice?.bookingId, rideSession?.phase) {
+        val session = rideSession ?: return@LaunchedEffect
+
+        when (session.phase) {
+            TripPhase.SEARCHING -> {
+                liveMetrics = LiveTripMetrics(
+                    remainingMins = 4,
+                    remainingMeters = 1200,
+                    progress = 0.08f,
+                    currentInstruction = "Locating nearest ${session.invoice.ambulanceTitle} unit",
+                    turnDirection = "straight"
+                )
+                voiceEngine.announceSearching(session.invoice.city, session.invoice.ambulanceTitle)
+                LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                delay(2400)
+                if (rideSession?.invoice?.bookingId == session.invoice.bookingId && rideSession?.phase == TripPhase.SEARCHING) {
+                    rideSession = session.copy(phase = TripPhase.ARRIVING_TO_PICKUP)
+                }
+            }
+
+            TripPhase.ARRIVING_TO_PICKUP -> {
+                val route = RoutingEngine.fetchRoadRoute(session.ambulanceStartCoord, session.pickupCoord)
+                activeNavRoute = route
+                val initialEta = (route.durationSeconds / 60f).roundToInt().coerceAtLeast(2)
+                voiceEngine.announceUnitDispatched(
+                    vehiclePlate = session.invoice.vehiclePlate,
+                    unitTitle = session.invoice.ambulanceTitle,
+                    etaMins = initialEta,
+                    hasNurse = session.invoice.includeNurse,
+                    hasDoctor = session.invoice.includeCriticalDoctor
+                )
+
+                var halfwaySpoken = false
+                val pts = route.points
+                if (pts.isNotEmpty()) {
+                    for (i in pts.indices) {
+                        val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
+                        liveAmbulanceCoord = pts[i]
+                        val remMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
+                        val remMins = ((route.durationSeconds * (1f - frac)) / 60f).roundToInt().coerceAtLeast(1)
+                        val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
+                        val stepObj = route.steps.getOrNull(stepIdx)
+
+                        liveMetrics = LiveTripMetrics(
+                            remainingMins = remMins,
+                            remainingMeters = remMeters,
+                            progress = frac,
+                            currentInstruction = stepObj?.instruction ?: "Navigating fastest route to pickup",
+                            turnDirection = stepObj?.direction ?: "straight"
+                        )
+
+                        if (i % 4 == 0 || i == pts.lastIndex) {
+                            LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                        }
+
+                        if (!halfwaySpoken && frac >= 0.55f && frac < 0.9f) {
+                            halfwaySpoken = true
+                            voiceEngine.announceHalfwayPickup(remMins)
+                        }
+
+                        delay(520)
+                    }
+                    voiceEngine.announceArrivedAtPickup(session.boardingPin)
+                }
+            }
+
+            TripPhase.EN_ROUTE_TO_HOSPITAL -> {
+                val route = RoutingEngine.fetchRoadRoute(session.pickupCoord, session.hospitalCoord)
+                activeNavRoute = route
+                voiceEngine.announceEnRouteHospital(
+                    hospitalName = session.invoice.hospitalName,
+                    hasPriorityBed = session.invoice.includePriorityBed
+                )
+
+                var spokenStepIdx = 0
+                val pts = route.points
+                if (pts.isNotEmpty()) {
+                    for (i in pts.indices) {
+                        val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
+                        liveAmbulanceCoord = pts[i]
+                        val remMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
+                        val remMins = ((route.durationSeconds * (1f - frac)) / 60f).roundToInt().coerceAtLeast(1)
+                        val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
+                        val stepObj = route.steps.getOrNull(stepIdx)
+
+                        liveMetrics = LiveTripMetrics(
+                            remainingMins = remMins,
+                            remainingMeters = remMeters,
+                            progress = frac,
+                            currentInstruction = stepObj?.instruction ?: "Proceeding to ${session.invoice.hospitalName}",
+                            turnDirection = stepObj?.direction ?: "straight"
+                        )
+
+                        if (i % 4 == 0 || i == pts.lastIndex) {
+                            LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                        }
+
+                        // Speak one major turn midpoint so it feels authentic without spamming
+                        if (stepIdx > spokenStepIdx && stepIdx == (route.steps.size / 2).coerceAtLeast(1) && stepObj != null) {
+                            spokenStepIdx = stepIdx
+                            voiceEngine.announceTurnGuidance(stepObj.instruction)
+                        }
+
+                        delay(520)
+                    }
+                    if (rideSession?.invoice?.bookingId == session.invoice.bookingId) {
+                        rideSession = session.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
+                    }
+                }
+            }
+
+            TripPhase.ARRIVED_AT_HOSPITAL -> {
+                liveMetrics = LiveTripMetrics(
+                    remainingMins = 0,
+                    remainingMeters = 0,
+                    progress = 1f,
+                    currentInstruction = "Arrived at ${session.invoice.hospitalName}",
+                    turnDirection = "arrive"
+                )
+                voiceEngine.announceArrivedAtHospital(session.invoice.hospitalName, session.invoice.totalAmount)
+                LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+            }
+
+            else -> Unit
+        }
+    }
 
     Scaffold(
         containerColor = SoftGreyBg,
@@ -149,30 +319,60 @@ fun RapidMedAppRoot() {
                         activePlan = activePlan,
                         planUsage = planUsage,
                         pendingUnpaidCount = invoices.count { !it.isPaid },
+                        rideSession = rideSession,
+                        activeNavRoute = activeNavRoute,
+                        liveAmbulanceCoord = liveAmbulanceCoord,
+                        liveMetrics = liveMetrics,
                         onOpenCityPicker = { showCityPicker = true },
                         onSelectHospital = { selectedHospital = it },
                         includePriorityBed = includePriorityBed,
                         onTogglePriorityBed = { includePriorityBed = it },
                         onOpenAccountBills = { selectedTab = 3 },
-                        onDispatchCreated = { newInvoice, pricing ->
+                        onStartRideDispatch = { newInvoice, pricing, pickupCoord, hospCoord ->
                             val updatedInvoices = listOf(newInvoice) + invoices
                             invoices = updatedInvoices
                             LocalStorage.saveInvoices(context, updatedInvoices)
 
-                            // Decrement anti-loss fair-use quotas cleanly
                             val nextUsage = planUsage.copy(
                                 ridesUsed = planUsage.ridesUsed + (if (pricing.ambulanceSavings > 0) 1 else 0),
                                 freeNursesUsed = planUsage.freeNursesUsed + (if (pricing.nurseQuotaUsed) 1 else 0),
                                 freeBedsUsed = planUsage.freeBedsUsed + (if (pricing.bedQuotaUsed) 1 else 0),
-                                freeDoctorsUsed = planUsage.freeDoctorsUsed + (if (pricing.doctorQuotaUsed) 1 else 0)
+                                freeDoctorsUsed = planUsage.freeDoctorsUsed
                             )
                             planUsage = nextUsage
                             LocalStorage.savePlanUsage(context, nextUsage)
 
+                            val startAmb = LatLngPoint(pickupCoord.lat + 0.0075, pickupCoord.lon - 0.0055)
+                            rideSession = ActiveRideSession(
+                                invoice = newInvoice,
+                                phase = TripPhase.SEARCHING,
+                                boardingPin = "${(1000..9999).random()}",
+                                driverName = "R. Ahmed • Paramedic Crew",
+                                driverRating = "4.9",
+                                driverPhone = SupportConfig.EMERGENCY_DISPATCH_PHONE,
+                                pickupCoord = pickupCoord,
+                                hospitalCoord = hospCoord,
+                                ambulanceStartCoord = startAmb
+                            )
+
                             scope.launch {
                                 BackendApiClient.syncDispatchInvoice(verifiedUser!!, newInvoice)
                             }
-                        }
+                        },
+                        onStartHospitalLeg = {
+                            rideSession = rideSession?.copy(phase = TripPhase.EN_ROUTE_TO_HOSPITAL)
+                        },
+                        onCompleteHandover = {
+                            rideSession = rideSession?.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
+                        },
+                        onCloseRideSession = {
+                            rideSession = null
+                            activeNavRoute = null
+                            liveAmbulanceCoord = null
+                            voiceEngine.stop()
+                            LiveActivityNotificationHelper.cancel(context)
+                        },
+                        onShowIslandNotice = ::showIslandNotice
                     )
 
                     1 -> HospitalsScreen(
@@ -199,7 +399,6 @@ fun RapidMedAppRoot() {
                             planUsage = freshUsage
                             LocalStorage.savePlanUsage(context, freshUsage)
 
-                            // Automatically generate a paid Membership Receipt Bill (PDF downloadable in Account!)
                             val nowStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
                             val receipt = PostPayInvoice(
                                 invoiceId = "MEM-${(10000..99999).random()}",
@@ -229,11 +428,11 @@ fun RapidMedAppRoot() {
                             invoices = updatedInvoices
                             LocalStorage.saveInvoices(context, updatedInvoices)
 
-                            Toast.makeText(
-                                context,
-                                "${plan.name} (${tenure.fullLabel}) activated! Receipt PDF ready in Account.",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            showIslandNotice(
+                                "${plan.name} Activated",
+                                "${tenure.fullLabel} Pass • PDF receipt ready in Account",
+                                "PASS"
+                            )
 
                             scope.launch {
                                 BackendApiClient.syncMembershipCheckout(
@@ -252,7 +451,7 @@ fun RapidMedAppRoot() {
                             )
                             planUsage = freeUsage
                             LocalStorage.savePlanUsage(context, freeUsage)
-                            Toast.makeText(context, "Switched to Rapid Free.", Toast.LENGTH_SHORT).show()
+                            showIslandNotice("Rapid Free Active", "Standard pay-per-use fares enabled", "FREE")
                         }
                     )
 
@@ -262,9 +461,30 @@ fun RapidMedAppRoot() {
                         onSaveMedicalId = { updatedId ->
                             medicalId = updatedId
                             LocalStorage.saveMedicalId(context, updatedId)
+                            showIslandNotice("Medical ID Updated", "Blood Group: ${updatedId.bloodGroup}", "SAVED")
                         },
                         activePlan = activePlan,
                         invoices = invoices,
+                        isVoiceEnabled = isVoiceEnabled,
+                        isVoiceSpeaking = isVoiceSpeaking,
+                        lastVoiceLine = lastVoiceTranscript,
+                        onToggleVoice = { enabled ->
+                            isVoiceEnabled = enabled
+                            voiceEngine.setEnabled(enabled)
+                            showIslandNotice(
+                                if (enabled) "Dispatch Radio Online" else "Dispatch Radio Muted",
+                                if (enabled) "Female tactical callouts enabled" else "Voice announcements silenced",
+                                "RADIO"
+                            )
+                        },
+                        onTestVoiceRadio = {
+                            if (!isVoiceEnabled) {
+                                isVoiceEnabled = true
+                                voiceEngine.setEnabled(true)
+                            }
+                            voiceEngine.testRadioCheck()
+                            showIslandNotice("Dispatch Radio Check", "Female tactical dispatcher transmitting", "LIVE")
+                        },
                         onPayInvoice = { invId ->
                             val updated = invoices.map { if (it.invoiceId == invId) it.copy(isPaid = true) else it }
                             invoices = updated
@@ -272,11 +492,42 @@ fun RapidMedAppRoot() {
                             scope.launch {
                                 BackendApiClient.syncInvoiceSettlement(verifiedUser!!, invId)
                             }
-                            Toast.makeText(context, "Invoice $invId marked paid.", Toast.LENGTH_SHORT).show()
-                        }
+                            showIslandNotice("Invoice Settled", "Bill $invId marked paid • PDF updated", "PAID")
+                        },
+                        onShowIslandNotice = ::showIslandNotice
                     )
                 }
             }
+
+            // GLOBAL iOS-STYLE DYNAMIC ISLAND NOTIFICATION BUBBLE (Live across ALL 4 tabs!)
+            IosDynamicIslandBubble(
+                rideSession = rideSession,
+                metrics = liveMetrics,
+                bannerNotice = islandBanner,
+                isVoiceEnabled = isVoiceEnabled,
+                isVoiceSpeaking = isVoiceSpeaking,
+                isOnMapTab = selectedTab == 0,
+                onToggleVoice = {
+                    val next = !isVoiceEnabled
+                    isVoiceEnabled = next
+                    voiceEngine.setEnabled(next)
+                },
+                onReplayVoice = {
+                    if (!isVoiceEnabled) {
+                        isVoiceEnabled = true
+                        voiceEngine.setEnabled(true)
+                    }
+                    voiceEngine.replayLast()
+                },
+                onCallCrew = {
+                    val phone = rideSession?.driverPhone ?: SupportConfig.EMERGENCY_DISPATCH_PHONE
+                    val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
+                    context.startActivity(dial)
+                },
+                onOpenMapTab = { selectedTab = 0 },
+                onDismissBanner = { islandBanner = null },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 
