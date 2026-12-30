@@ -52,7 +52,6 @@ fun AccountBillsScreen(
             Text(user.fullName, color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
         }
 
-        // Verified Identity Card
         item {
             Surface(
                 color = PureWhite,
@@ -83,7 +82,6 @@ fun AccountBillsScreen(
             }
         }
 
-        // Pending Dues Summary Card
         item {
             Surface(color = PureBlack, shape = RoundedCornerShape(20.dp)) {
                 Row(
@@ -105,7 +103,6 @@ fun AccountBillsScreen(
             }
         }
 
-        // Invoices List
         item {
             Text("EMERGENCY DISPATCH INVOICES", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
@@ -182,7 +179,6 @@ fun AccountBillsScreen(
             }
         }
 
-        // Dedicated Contact Support Section
         item {
             Text("CONTACT SUPPORT", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
@@ -208,7 +204,6 @@ fun AccountBillsScreen(
                         }
                     }
 
-                    // Official Support Email Box with Copy
                     Surface(
                         color = SoftGreyBg,
                         shape = RoundedCornerShape(14.dp),
@@ -239,7 +234,6 @@ fun AccountBillsScreen(
                         }
                     }
 
-                    // Quick Support Actions
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
@@ -281,7 +275,6 @@ fun AccountBillsScreen(
             }
         }
 
-        // Security Policy Notice (No Self-Delete Option)
         item {
             Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp)) {
                 Row(

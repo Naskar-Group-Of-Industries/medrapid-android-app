@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object LocalStorage {
-    private const val PREFS_NAME = "rapidmed_prefs_v3"
+    private const val PREFS_NAME = "rapidmed_prefs_v4"
     private const val KEY_USER = "verified_user"
     private const val KEY_PLAN_ID = "active_plan_id"
     private const val KEY_INVOICES = "postpay_invoices"

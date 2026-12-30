@@ -3,6 +3,8 @@ package com.rapidmed.app.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.runtime.*
@@ -10,16 +12,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.rapidmed.app.data.LatLngPoint
+import com.rapidmed.app.data.SupportConfig
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import java.io.File
 
 @Composable
 fun LiveStreetMapView(
@@ -36,7 +40,7 @@ fun LiveStreetMapView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val pickupIcon = remember { createCirclePinDrawable(context, isBlackCore = true, label = null) }
+    val pickupIcon = remember { createCirclePinDrawable(context) }
     val hospitalIcon = remember { createHospitalPinDrawable(context) }
     val ambIcon = remember { createAmbulancePinDrawable(context, isLive = false) }
     val liveAmbIcon = remember { createAmbulancePinDrawable(context, isLive = true) }
@@ -46,21 +50,38 @@ fun LiveStreetMapView(
     val currentCenterCallback by rememberUpdatedState(onMapCenterChanged)
 
     val mapView = remember {
-        Configuration.getInstance().userAgentValue = context.packageName
+        // Android 14/15 safe scoped cache + compliant OpenStreetMap User-Agent (ZERO API keys required!)
+        val osmdroidBase = File(context.cacheDir, "osmdroid")
+        val osmdroidTiles = File(osmdroidBase, "tiles")
+        osmdroidTiles.mkdirs()
+
+        Configuration.getInstance().apply {
+            userAgentValue = "RapidMedApp/4.0 (Android; ${SupportConfig.SUPPORT_EMAIL})"
+            osmdroidBasePath = osmdroidBase
+            osmdroidTileCache = osmdroidTiles
+        }
+
         MapView(context).apply {
-            val cartoPositron = XYTileSource(
-                "CartoPositron",
-                1,
-                19,
-                256,
-                ".png",
-                arrayOf(
-                    "https://a.basemaps.cartocdn.com/light_all/",
-                    "https://b.basemaps.cartocdn.com/light_all/",
-                    "https://c.basemaps.cartocdn.com/light_all/"
+            // Free, zero-API-key OpenStreetMap standard tiles
+            setTileSource(TileSourceFactory.MAPNIK)
+
+            // Apply Uber-style crisp minimalist monochrome filter to map tiles ONLY
+            val satMatrix = ColorMatrix().apply { setSaturation(0f) }
+            val contrast = 1.06f
+            val brightness = 16f
+            val toneMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, brightness,
+                    0f, contrast, 0f, 0f, brightness,
+                    0f, 0f, contrast, 0f, brightness,
+                    0f, 0f, 0f, 1f, 0f
                 )
             )
-            setTileSource(cartoPositron)
+            satMatrix.postConcat(toneMatrix)
+            overlayManager.tilesOverlay.setColorFilter(ColorMatrixColorFilter(satMatrix))
+            overlayManager.tilesOverlay.loadingBackgroundColor = android.graphics.Color.parseColor("#EFEFEF")
+            overlayManager.tilesOverlay.loadingLineColor = android.graphics.Color.parseColor("#E0E0E0")
+
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             minZoomLevel = 11.0
@@ -101,13 +122,13 @@ fun LiveStreetMapView(
 
             view.overlays.clear()
 
-            // 1. Real Road Route Polyline (Uber-style crisp black road line with subtle halo)
+            // 1. Real Road Route Polyline
             if (routePoints.size >= 2) {
                 val geoPts = routePoints.map { GeoPoint(it.lat, it.lon) }
 
                 val haloLine = Polyline(view).apply {
                     setPoints(geoPts)
-                    outlinePaint.color = android.graphics.Color.argb(48, 0, 0, 0)
+                    outlinePaint.color = android.graphics.Color.argb(46, 0, 0, 0)
                     outlinePaint.strokeWidth = 18f
                     outlinePaint.strokeCap = Paint.Cap.ROUND
                     outlinePaint.strokeJoin = Paint.Join.ROUND
@@ -124,7 +145,7 @@ fun LiveStreetMapView(
                 view.overlays.add(mainLine)
             }
 
-            // 2. Pickup Pin (hidden when center drag pin is active)
+            // 2. Pickup Pin
             if (!isPickOnMapMode) {
                 val pickupMarker = Marker(view).apply {
                     position = GeoPoint(pickupCoord.lat, pickupCoord.lon)
@@ -173,7 +194,7 @@ fun LiveStreetMapView(
     )
 }
 
-private fun createCirclePinDrawable(context: Context, isBlackCore: Boolean, label: String?): BitmapDrawable {
+private fun createCirclePinDrawable(context: Context): BitmapDrawable {
     val size = 56
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
@@ -181,7 +202,7 @@ private fun createCirclePinDrawable(context: Context, isBlackCore: Boolean, labe
     val cy = size / 2f
 
     val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.argb(38, 10, 10, 10)
+        color = android.graphics.Color.argb(40, 10, 10, 10)
         style = Paint.Style.FILL
     }
     c.drawCircle(cx, cy, 26f, haloPaint)
@@ -193,7 +214,7 @@ private fun createCirclePinDrawable(context: Context, isBlackCore: Boolean, labe
     c.drawCircle(cx, cy, 16f, whitePaint)
 
     val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (isBlackCore) android.graphics.Color.parseColor("#0A0A0A") else android.graphics.Color.DKGRAY
+        color = android.graphics.Color.parseColor("#0A0A0A")
         style = Paint.Style.FILL
     }
     c.drawCircle(cx, cy, 10f, corePaint)

@@ -20,7 +20,7 @@ object RoutingEngine {
                     requestMethod = "GET"
                     connectTimeout = 5000
                     readTimeout = 5000
-                    setRequestProperty("User-Agent", "RapidMedAndroid/3.0")
+                    setRequestProperty("User-Agent", "RapidMedApp/4.0 (${SupportConfig.SUPPORT_EMAIL})")
                 }
 
                 if (conn.responseCode == 200) {
@@ -34,7 +34,7 @@ object RoutingEngine {
                     conn.disconnect()
                 }
             } catch (_: Exception) {
-                // Smooth fallback below when offline or network restricted
+                // Smooth fallback below when offline
             }
             buildFallbackRoute(start, end)
         }

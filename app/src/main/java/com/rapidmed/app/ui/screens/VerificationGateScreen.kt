@@ -1,5 +1,6 @@
 package com.rapidmed.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -15,287 +17,741 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rapidmed.app.data.SupportConfig
 import com.rapidmed.app.data.VerifiedUser
 import com.rapidmed.app.ui.theme.*
+import kotlinx.coroutines.delay
+
+private enum class OnboardingStep {
+    WELCOME,
+    AUTH_OTP,
+    TERMS_UNDERTAKING
+}
 
 @Composable
 fun VerificationGateScreen(
     onVerifiedComplete: (VerifiedUser) -> Unit
 ) {
+    var step by remember { mutableStateOf(OnboardingStep.WELCOME) }
+    var isSignUpMode by remember { mutableStateOf(true) }
+
     var fullName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var otpSent by remember { mutableStateOf(false) }
-    var otpInput by remember { mutableStateOf("") }
-    var otpVerified by remember { mutableStateOf(false) }
-    var termsAccepted by remember { mutableStateOf(false) }
-    var linkUpiMandate by remember { mutableStateOf(true) }
+    var otpCode by remember { mutableStateOf("") }
+    var resendSeconds by remember { mutableIntStateOf(0) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    Column(
+    var linkUpiMandate by remember { mutableStateOf(true) }
+    var termsAccepted by remember { mutableStateOf(false) }
+    var showFullTermsDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(resendSeconds) {
+        if (resendSeconds > 0) {
+            delay(1000)
+            resendSeconds -= 1
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(PureWhite)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(PureBlack, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "RapidMed",
-                color = PureBlack,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-0.6).sp
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Verify once.\nDispatch in seconds.",
-                color = PureBlack,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Black,
-                lineHeight = 35.sp,
-                letterSpacing = (-0.8).sp
-            )
-            Text(
-                text = "We never ask for payment during a medical emergency. Verify your mobile number and accept the 24-hour post-pay agreement once.",
-                color = DarkGrey,
-                fontSize = 14.sp,
-                lineHeight = 20.sp
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("1. IDENTITY & MOBILE VERIFICATION", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-
-            OutlinedTextField(
-                value = fullName,
-                onValueChange = { fullName = it; errorMsg = null },
-                placeholder = { Text("Full Name (as per ID)", color = MidGrey) },
-                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = PureBlack) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = FieldGrey,
-                    unfocusedContainerColor = FieldGrey,
-                    focusedBorderColor = PureBlack,
-                    unfocusedBorderColor = FieldGrey,
-                    focusedTextColor = PureBlack,
-                    unfocusedTextColor = PureBlack
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { if (it.length <= 10) { phone = it.filter { c -> c.isDigit() }; errorMsg = null } },
-                    placeholder = { Text("10-digit Mobile", color = MidGrey) },
-                    prefix = { Text("+91 ", color = PureBlack, fontWeight = FontWeight.Bold) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    enabled = !otpVerified,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = FieldGrey,
-                        unfocusedContainerColor = FieldGrey,
-                        focusedBorderColor = PureBlack,
-                        unfocusedBorderColor = FieldGrey,
-                        focusedTextColor = PureBlack,
-                        unfocusedTextColor = PureBlack
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-
-                Button(
-                    onClick = {
-                        if (phone.length < 10) {
-                            errorMsg = "Enter a valid 10-digit mobile number."
-                        } else {
-                            otpSent = true
+        AnimatedContent(
+            targetState = step,
+            label = "onboardingTransition"
+        ) { currentStep ->
+            when (currentStep) {
+                OnboardingStep.WELCOME -> {
+                    WelcomeHeroStep(
+                        onSignUp = {
+                            isSignUpMode = true
                             errorMsg = null
+                            step = OnboardingStep.AUTH_OTP
+                        },
+                        onSignIn = {
+                            isSignUpMode = false
+                            errorMsg = null
+                            step = OnboardingStep.AUTH_OTP
                         }
-                    },
-                    enabled = !otpVerified,
-                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+                    )
+                }
+
+                OnboardingStep.AUTH_OTP -> {
+                    AuthAndOtpStep(
+                        isSignUpMode = isSignUpMode,
+                        onSwitchMode = { signUp ->
+                            isSignUpMode = signUp
+                            errorMsg = null
+                        },
+                        fullName = fullName,
+                        onFullNameChange = { fullName = it; errorMsg = null },
+                        phone = phone,
+                        onPhoneChange = {
+                            if (it.length <= 10) {
+                                phone = it.filter { c -> c.isDigit() }
+                                errorMsg = null
+                            }
+                        },
+                        otpSent = otpSent,
+                        otpCode = otpCode,
+                        onOtpCodeChange = {
+                            if (it.length <= 4) {
+                                otpCode = it.filter { c -> c.isDigit() }
+                                errorMsg = null
+                            }
+                        },
+                        resendSeconds = resendSeconds,
+                        errorMsg = errorMsg,
+                        onBack = {
+                            if (otpSent) {
+                                otpSent = false
+                                otpCode = ""
+                                errorMsg = null
+                            } else {
+                                step = OnboardingStep.WELCOME
+                            }
+                        },
+                        onSendOtp = {
+                            when {
+                                isSignUpMode && fullName.isBlank() -> errorMsg = "Enter your full name to create an account."
+                                phone.length < 10 -> errorMsg = "Enter a valid 10-digit Indian mobile number."
+                                else -> {
+                                    otpSent = true
+                                    resendSeconds = 30
+                                    errorMsg = null
+                                }
+                            }
+                        },
+                        onVerifyOtp = {
+                            if (otpCode.length == 4) {
+                                errorMsg = null
+                                step = OnboardingStep.TERMS_UNDERTAKING
+                            } else {
+                                errorMsg = "Enter the 4-digit OTP (Demo OTP: 1234)."
+                            }
+                        }
+                    )
+                }
+
+                OnboardingStep.TERMS_UNDERTAKING -> {
+                    TermsCommitmentStep(
+                        userName = fullName.ifBlank { "Verified Member" },
+                        phone = "+91 $phone",
+                        linkUpiMandate = linkUpiMandate,
+                        onToggleUpi = { linkUpiMandate = it },
+                        termsAccepted = termsAccepted,
+                        onToggleTerms = { termsAccepted = it; errorMsg = null },
+                        errorMsg = errorMsg,
+                        onBack = {
+                            errorMsg = null
+                            step = OnboardingStep.AUTH_OTP
+                        },
+                        onOpenFullTerms = { showFullTermsDialog = true },
+                        onAcceptAndContinue = {
+                            if (!termsAccepted) {
+                                errorMsg = "Please confirm the 24-hour settlement terms to proceed."
+                            } else {
+                                onVerifiedComplete(
+                                    VerifiedUser(
+                                        fullName = fullName.trim().ifBlank { "RapidMed User" },
+                                        phoneNumber = "+91 $phone",
+                                        isPhoneVerified = true,
+                                        termsAcceptedAt = "Verified & Signed",
+                                        upiMandateLinked = linkUpiMandate
+                                    )
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showFullTermsDialog) {
+        AlertDialog(
+            onDismissRequest = { showFullTermsDialog = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text("RapidMed Terms & 24h Post-Pay Policy", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    PolicyParagraph("1. Zero-Upfront Emergency Dispatch", "RapidMed dispatches ambulances, on-board nurses, priority ER appointments, and critical emergency physicians with ₹0 payment collected during an active medical emergency.")
+                    PolicyParagraph("2. Mandatory 24-Hour Settlement", "By accepting these terms, you legally undertake to settle the full dispatch invoice within 24 hours (or within your active RapidMed Pass window) via UPI, card, or partner hospital desk billing.")
+                    PolicyParagraph("3. Verified Identity & Anti-Default Protection", "Your OTP-verified mobile number and device remain bound to this account. If an invoice remains unpaid beyond 24 hours, pre-authorized UPI AutoPay backup (if enabled) may settle the balance automatically.")
+                    PolicyParagraph("4. No Self-Deletion of Accounts", "Self-service account deletion is disabled inside the app to prevent abandonment of unpaid emergency invoices. Account closure requests are processed only after all pending dues are cleared by writing to ${SupportConfig.SUPPORT_EMAIL}.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showFullTermsDialog = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Understood", color = PureWhite, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun WelcomeHeroStep(
+    onSignUp: () -> Unit,
+    onSignIn: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Brand Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(PureBlack, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("RapidMed", color = PureBlack, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
+            }
+
+            Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
+                Text(
+                    text = "24/7 LIVE",
+                    color = PureBlack,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                )
+            }
+        }
+
+        // Editorial Monochrome Visual Centerpiece
+        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            Surface(
+                color = PureBlack,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(color = Charcoal, shape = RoundedCornerShape(999.dp)) {
+                            Text(
+                                text = "INSTANT EMERGENCY RESPONSE",
+                                color = PureWhite.copy(alpha = 0.85f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        Icon(Icons.Rounded.LocalHospital, contentDescription = null, tint = PureWhite, modifier = Modifier.size(22.dp))
+                    }
+
                     Text(
-                        text = if (otpVerified) "Verified" else if (otpSent) "Resend" else "Get OTP",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        text = "Emergency care,\nzero delay.",
+                        color = PureWhite,
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 38.sp,
+                        letterSpacing = (-1.0).sp
+                    )
+
+                    Text(
+                        text = "Dispatch an ambulance like a cab, view live ER Bay doctors, and settle bills within 24 hours—never during a panic.",
+                        color = PureWhite.copy(alpha = 0.72f),
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp
                     )
                 }
             }
 
-            if (otpSent && !otpVerified) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = SoftGreyBg,
-                    border = BorderStroke(1.dp, HairlineGrey)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Enter 4-digit OTP (Demo OTP: 1234)", color = DarkGrey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = otpInput,
-                                onValueChange = { if (it.length <= 4) otpInput = it.filter { c -> c.isDigit() } },
-                                placeholder = { Text("1234", color = MidGrey) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = PureWhite,
-                                    unfocusedContainerColor = PureWhite,
-                                    focusedBorderColor = PureBlack,
-                                    unfocusedBorderColor = HairlineGrey
+            // 3 Minimalist Value Highlights
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HighlightStrip(Icons.Rounded.Speed, "4-Minute Avg Dispatch", "Live GPS street routing & turn-by-turn tracking")
+                HighlightStrip(Icons.Rounded.MedicalServices, "Live ER Bay Doctors & On-Board Care", "Optional nurse, priority ER slot & critical MD dispatch")
+                HighlightStrip(Icons.Rounded.VerifiedUser, "₹0 Upfront • 24-Hour Post-Pay", "Verify once via OTP and never stall at checkout")
+            }
+        }
+
+        // Bottom CTAs
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onSignUp,
+                colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) {
+                Text("Create Verified Account", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+            }
+
+            OutlinedButton(
+                onClick = onSignIn,
+                border = BorderStroke(1.2.dp, HairlineGrey),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp)
+            ) {
+                Text("Already registered? Sign In", color = PureBlack, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthAndOtpStep(
+    isSignUpMode: Boolean,
+    onSwitchMode: (Boolean) -> Unit,
+    fullName: String,
+    onFullNameChange: (String) -> Unit,
+    phone: String,
+    onPhoneChange: (String) -> Unit,
+    otpSent: Boolean,
+    otpCode: String,
+    onOtpCodeChange: (String) -> Unit,
+    resendSeconds: Int,
+    errorMsg: String?,
+    onBack: () -> Unit,
+    onSendOtp: () -> Unit,
+    onVerifyOtp: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Top Navigation Bar + Step Progress
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                color = SoftGreyBg,
+                shape = CircleShape,
+                modifier = Modifier.size(42.dp).clickable { onBack() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = PureBlack, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            StepIndicatorDots(activeIndex = 0, total = 2)
+        }
+
+        if (!otpSent) {
+            // Segmented Sign Up / Sign In Switch
+            Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    SegmentTab("Sign Up", selected = isSignUpMode, onClick = { onSwitchMode(true) }, modifier = Modifier.weight(1f))
+                    SegmentTab("Sign In", selected = !isSignUpMode, onClick = { onSwitchMode(false) }, modifier = Modifier.weight(1f))
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = if (isSignUpMode) "Create your account" else "Welcome back",
+                    color = PureBlack,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.7).sp
+                )
+                Text(
+                    text = if (isSignUpMode) {
+                        "We verify every mobile number once so emergency dispatches are instant and trusted."
+                    } else {
+                        "Enter your registered mobile number to receive a 4-digit login code."
+                    },
+                    color = DarkGrey,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (isSignUpMode) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("FULL NAME", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = fullName,
+                            onValueChange = onFullNameChange,
+                            placeholder = { Text("Enter full name as per ID", color = MidGrey) },
+                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = PureBlack) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SoftGreyBg,
+                                unfocusedContainerColor = SoftGreyBg,
+                                focusedBorderColor = PureBlack,
+                                unfocusedBorderColor = HairlineGrey,
+                                focusedTextColor = PureBlack,
+                                unfocusedTextColor = PureBlack
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("MOBILE NUMBER", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = onPhoneChange,
+                        placeholder = { Text("10-digit mobile number", color = MidGrey) },
+                        prefix = {
+                            Text("+91  ", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SoftGreyBg,
+                            unfocusedContainerColor = SoftGreyBg,
+                            focusedBorderColor = PureBlack,
+                            unfocusedBorderColor = HairlineGrey,
+                            focusedTextColor = PureBlack,
+                            unfocusedTextColor = PureBlack
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            if (errorMsg != null) {
+                Surface(color = SoftGreyBg, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, PureBlack)) {
+                    Text(
+                        text = errorMsg,
+                        color = PureBlack,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            Button(
+                onClick = onSendOtp,
+                colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) {
+                Text("Send Verification Code", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+            }
+        } else {
+            // Sleek 4-Box OTP Verification Sub-Step
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
+                    Text(
+                        text = "SMS VERIFICATION • DEMO OTP: 1234",
+                        color = PureBlack,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+                Text(
+                    text = "Enter 4-digit code",
+                    color = PureBlack,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.7).sp
+                )
+                Text(
+                    text = "Sent to +91 $phone. Enter the code below to verify your number.",
+                    color = DarkGrey,
+                    fontSize = 14.sp
+                )
+            }
+
+            // Custom 4-Box Monochrome OTP Input
+            BasicTextField(
+                value = otpCode,
+                onValueChange = onOtpCodeChange,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                cursorBrush = SolidColor(PureBlack),
+                textStyle = TextStyle(color = PureBlack),
+                decorationBox = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        for (i in 0 until 4) {
+                            val ch = otpCode.getOrNull(i)?.toString() ?: ""
+                            val isFocused = otpCode.length == i
+                            Surface(
+                                color = if (ch.isNotEmpty()) PureBlack else SoftGreyBg,
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(
+                                    width = if (isFocused || ch.isNotEmpty()) 2.dp else 1.dp,
+                                    color = if (isFocused || ch.isNotEmpty()) PureBlack else HairlineGrey
                                 ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Button(
-                                onClick = {
-                                    if (otpInput.length == 4) {
-                                        otpVerified = true
-                                        errorMsg = null
-                                    } else {
-                                        errorMsg = "Enter 4-digit OTP (use 1234)."
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 15.dp)
+                                modifier = Modifier.weight(1f).height(64.dp)
                             ) {
-                                Text("Verify", fontWeight = FontWeight.Bold)
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = ch.ifEmpty { "•" },
+                                        color = if (ch.isNotEmpty()) PureWhite else MidGrey,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Black,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
+            )
 
-            if (otpVerified) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = SoftGreyBg,
-                    border = BorderStroke(1.dp, PureBlack)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PureBlack, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Mobile +91 $phone Verified via OTP", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("2. 24-HOUR POST-PAY UNDERTAKING", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = SoftGreyBg,
-                border = BorderStroke(1.dp, HairlineGrey)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClauseItem("Zero Payment in Emergency", "Ambulance, Nurse, ER Appointment, and Critical Doctor dispatch immediately with ₹0 upfront.")
-                    ClauseItem("24-Hour Mandatory Settlement", "You legally agree to settle the total billed invoice within 24 hours of dispatch completion.")
-                    ClauseItem("Account Lock & Verification", "Your verified mobile number & device remain bound. Self-deletion is disabled; closure requires support clearance with zero pending dues.")
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = PureWhite,
-                border = BorderStroke(1.dp, HairlineGrey),
-                modifier = Modifier.fillMaxWidth().clickable { linkUpiMandate = !linkUpiMandate }
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Enable ₹0 UPI AutoPay Safety Backup", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("Auto-settles unpaid invoice after 24h (₹0 charged today).", color = DarkGrey, fontSize = 11.5.sp)
-                    }
-                    Switch(
-                        checked = linkUpiMandate,
-                        onCheckedChange = { linkUpiMandate = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = PureBlack)
+                Text(
+                    text = if (resendSeconds > 0) "Resend code in ${resendSeconds}s" else "Didn't receive code?",
+                    color = DarkGrey,
+                    fontSize = 12.5.sp
+                )
+                TextButton(onClick = onSendOtp, enabled = resendSeconds == 0) {
+                    Text(
+                        text = "Resend OTP",
+                        color = if (resendSeconds == 0) PureBlack else MidGrey,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
                     )
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { termsAccepted = !termsAccepted; errorMsg = null }
-                    .padding(vertical = 4.dp)
+            if (errorMsg != null) {
+                Text(errorMsg, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = onVerifyOtp,
+                colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp)
             ) {
-                Checkbox(
-                    checked = termsAccepted,
-                    onCheckedChange = { termsAccepted = it; errorMsg = null },
-                    colors = CheckboxDefaults.colors(checkedColor = PureBlack, checkmarkColor = PureWhite)
+                Text("Verify & Continue", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TermsCommitmentStep(
+    userName: String,
+    phone: String,
+    linkUpiMandate: Boolean,
+    onToggleUpi: (Boolean) -> Unit,
+    termsAccepted: Boolean,
+    onToggleTerms: (Boolean) -> Unit,
+    errorMsg: String?,
+    onBack: () -> Unit,
+    onOpenFullTerms: () -> Unit,
+    onAcceptAndContinue: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Header + Step 2/2 indicator
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                color = SoftGreyBg,
+                shape = CircleShape,
+                modifier = Modifier.size(42.dp).clickable { onBack() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = PureBlack, modifier = Modifier.size(20.dp))
+                }
+            }
+            StepIndicatorDots(activeIndex = 1, total = 2)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("FINAL STEP • LEGAL COMMITMENT", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "24-Hour Post-Pay Agreement",
+                color = PureBlack,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.6).sp
+            )
+            Text(
+                text = "Because we never collect payment during a medical emergency, review and sign these three commitments once.",
+                color = DarkGrey,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp
+            )
+        }
+
+        // Visual 3-Stage Flow Strip (₹0 Now -> ER Care -> Pay in 24h)
+        Surface(color = PureBlack, shape = RoundedCornerShape(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowBadge("₹0 Now", "Instant Dispatch")
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MidGrey, modifier = Modifier.size(18.dp))
+                FlowBadge("ER Care", "Live Handover")
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MidGrey, modifier = Modifier.size(18.dp))
+                FlowBadge("24 Hours", "Settle Bill")
+            }
+        }
+
+        // Clean Terms Summary Card
+        Surface(
+            color = SoftGreyBg,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, HairlineGrey)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CommitmentPoint(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Mandatory 24-Hour Settlement",
+                    body = "Settle your ambulance, nurse, ER slot, or doctor dispatch bill within 24 hours of completion."
                 )
-                Text(
-                    text = "I accept the RapidMed Terms & Conditions, confirm my number is genuine, agree to pay emergency invoices within 24 hours, and understand self-deletion is disabled.",
-                    color = Charcoal,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(top = 10.dp)
+                HorizontalDivider(color = HairlineGrey)
+                CommitmentPoint(
+                    icon = Icons.Rounded.Lock,
+                    title = "Verified Account • No Self-Deletion",
+                    body = "Your verified mobile ($phone) remains bound to RapidMed. Self-deletion is disabled until all dues are cleared via support."
+                )
+                HorizontalDivider(color = HairlineGrey)
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenFullTerms() },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Read Complete Legal Terms & Policy", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureBlack, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // UPI AutoPay Optional Safety Backup
+        Surface(
+            color = PureWhite,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, HairlineGrey),
+            modifier = Modifier.fillMaxWidth().clickable { onToggleUpi(!linkUpiMandate) }
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.size(38.dp).background(SoftGreyBg, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("₹0 UPI AutoPay Safety Backup", color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Auto-settles unpaid bill after 24h (₹0 charged today).", color = DarkGrey, fontSize = 11.5.sp)
+                }
+                Switch(
+                    checked = linkUpiMandate,
+                    onCheckedChange = onToggleUpi,
+                    colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = PureBlack)
                 )
             }
         }
 
+        // Digital Signature Confirmation Card
+        Surface(
+            color = if (termsAccepted) SoftGreyBg else PureWhite,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(if (termsAccepted) 1.5.dp else 1.dp, if (termsAccepted) PureBlack else HairlineGrey),
+            modifier = Modifier.fillMaxWidth().clickable { onToggleTerms(!termsAccepted) }
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Checkbox(
+                    checked = termsAccepted,
+                    onCheckedChange = onToggleTerms,
+                    colors = CheckboxDefaults.colors(checkedColor = PureBlack, checkmarkColor = PureWhite)
+                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Signed by $userName ($phone)", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "I accept the RapidMed 24-Hour Post-Pay Agreement, confirm my mobile number is genuine, and understand self-deletion is disabled.",
+                        color = DarkGrey,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+
         if (errorMsg != null) {
-            Text(errorMsg!!, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text(errorMsg, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
         }
 
         Button(
-            onClick = {
-                when {
-                    fullName.isBlank() -> errorMsg = "Please enter your full name."
-                    !otpVerified -> errorMsg = "Please verify your mobile number via OTP first."
-                    !termsAccepted -> errorMsg = "You must accept the 24-hour payment terms to continue."
-                    else -> {
-                        onVerifiedComplete(
-                            VerifiedUser(
-                                fullName = fullName.trim(),
-                                phoneNumber = "+91 $phone",
-                                isPhoneVerified = true,
-                                termsAcceptedAt = "Verified & Signed",
-                                upiMandateLinked = linkUpiMandate
-                            )
-                        )
-                    }
-                }
-            },
+            onClick = onAcceptAndContinue,
             colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth().height(56.dp)
         ) {
-            Text("Accept & Enter RapidMed", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Agree & Open Dispatch Map", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(8.dp))
             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
         }
@@ -303,18 +759,79 @@ fun VerificationGateScreen(
 }
 
 @Composable
-private fun ClauseItem(title: String, detail: String) {
-    Row(verticalAlignment = Alignment.Top) {
+private fun HighlightStrip(icon: ImageVector, title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier
-                .padding(top = 6.dp)
-                .size(6.dp)
-                .background(PureBlack, CircleShape)
-        )
+            modifier = Modifier.size(40.dp).background(SoftGreyBg, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = DarkGrey, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun SegmentTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        color = if (selected) PureWhite else FieldGrey,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.clickable { onClick() }
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 11.dp)) {
+            Text(
+                text = label,
+                color = if (selected) PureBlack else DarkGrey,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun StepIndicatorDots(activeIndex: Int, total: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (i in 0 until total) {
+            Box(
+                modifier = Modifier
+                    .width(if (i == activeIndex) 24.dp else 8.dp)
+                    .height(6.dp)
+                    .background(if (i <= activeIndex) PureBlack else HairlineGrey, RoundedCornerShape(99.dp))
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlowBadge(top: String, bottom: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(top, color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Black)
+        Text(bottom, color = PureWhite.copy(alpha = 0.68f), fontSize = 10.5.sp)
+    }
+}
+
+@Composable
+private fun CommitmentPoint(icon: ImageVector, title: String, body: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Icon(icon, contentDescription = null, tint = PureBlack, modifier = Modifier.size(19.dp).padding(top = 2.dp))
         Spacer(Modifier.width(10.dp))
         Column {
-            Text(title, color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = DarkGrey, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(title, color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(2.dp))
+            Text(body, color = DarkGrey, fontSize = 12.sp, lineHeight = 17.sp)
         }
+    }
+}
+
+@Composable
+private fun PolicyParagraph(title: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(body, color = DarkGrey, fontSize = 12.sp, lineHeight = 17.sp)
     }
 }

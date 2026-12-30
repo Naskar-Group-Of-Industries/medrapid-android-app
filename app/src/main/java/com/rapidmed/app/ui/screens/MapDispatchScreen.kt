@@ -14,8 +14,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,7 +77,6 @@ fun MapDispatchScreen(
     var remainingMins by remember { mutableIntStateOf(4) }
     var routeProgress by remember { mutableFloatStateOf(0f) }
 
-    // Real GPS Permission Launcher
     val gpsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { perms ->
@@ -96,14 +93,12 @@ fun MapDispatchScreen(
         }
     }
 
-    // Fetch preview route whenever pickup or hospital changes while idle
     LaunchedEffect(pickupCoord, selectedHospital.id, rideSession == null) {
         if (rideSession == null) {
             previewRoute = RoutingEngine.fetchRoadRoute(pickupCoord, selectedHospital.location)
         }
     }
 
-    // Uber & Rapido Trip Lifecycle Engine (Searching -> Arriving -> En Route to ER -> Arrived)
     LaunchedEffect(rideSession?.invoice?.bookingId, rideSession?.phase) {
         val session = rideSession ?: return@LaunchedEffect
 
@@ -184,7 +179,7 @@ fun MapDispatchScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Real Interactive Street Map (CartoDB Positron Monochrome + OSRM Route)
+        // 1. Real Zero-API-Key Monochrome Street Map
         LiveStreetMapView(
             centerTarget = mapCameraTarget,
             cameraMoveTrigger = cameraTrigger,
@@ -199,7 +194,7 @@ fun MapDispatchScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Uber/Rapido Center Drag Pin Overlay (when Pick on Map mode is active)
+        // Pick-on-Map Center Drag Pin
         if (isPickOnMapMode && rideSession == null) {
             Column(
                 modifier = Modifier.align(Alignment.Center).offset(y = (-24).dp),
@@ -219,16 +214,11 @@ fun MapDispatchScreen(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Icon(
-                    Icons.Rounded.PinDrop,
-                    contentDescription = "Pickup Pin",
-                    tint = PureBlack,
-                    modifier = Modifier.size(38.dp)
-                )
+                Icon(Icons.Rounded.PinDrop, contentDescription = "Pickup Pin", tint = PureBlack, modifier = Modifier.size(38.dp))
             }
         }
 
-        // 2. TOP OVERLAY: Either Turn-by-Turn Navigation Banner (During Active Ride) OR Clean Floating Controls (Idle)
+        // 2. TOP FLOATING OVERLAY
         val activeSession = rideSession
         if (activeSession != null && (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP || activeSession.phase == TripPhase.EN_ROUTE_TO_HOSPITAL)) {
             val steps = activeNavRoute?.steps.orEmpty()
@@ -240,7 +230,6 @@ fun MapDispatchScreen(
                 else -> Icons.Rounded.Straight
             }
 
-            // Uber / Rapido Dark Turn-by-Turn Navigation HUD
             Surface(
                 color = PureBlack,
                 shape = RoundedCornerShape(22.dp),
@@ -297,7 +286,6 @@ fun MapDispatchScreen(
                 }
             }
         } else {
-            // Idle Top Floating Bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -313,7 +301,7 @@ fun MapDispatchScreen(
                     Surface(
                         color = PureWhite,
                         shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.shadow(8.dp, RoundedCornerShape(999.dp))
+                        modifier = Modifier.shadow(6.dp, RoundedCornerShape(999.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -336,7 +324,7 @@ fun MapDispatchScreen(
                         color = PureWhite,
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
-                            .shadow(8.dp, RoundedCornerShape(999.dp))
+                            .shadow(6.dp, RoundedCornerShape(999.dp))
                             .clickable { onOpenCityPicker() }
                     ) {
                         Row(
@@ -357,21 +345,27 @@ fun MapDispatchScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        color = PureWhite.copy(alpha = 0.95f),
+                        color = PureWhite.copy(alpha = 0.96f),
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.dp, HairlineGrey)
                     ) {
                         val distKmStr = previewRoute?.let { String.format(Locale.US, "%.1f km", it.totalDistanceMeters / 1000.0) }
                             ?: "${selectedHospital.distanceKm} km"
-                        Text(
-                            text = "${selectedCity.readyUnits} units • $distKmStr to ER • ${activePlan.name}",
-                            color = Charcoal,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(7.dp).background(PureBlack, CircleShape))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "${selectedCity.readyUnits} units • $distKmStr to ER • ${activePlan.name}",
+                                color = Charcoal,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (pendingUnpaidCount > 0) {
@@ -394,13 +388,12 @@ fun MapDispatchScreen(
             }
         }
 
-        // 3. BOTTOM WORKSPACE: Either Active Uber/Rapido Trip Sheet OR Idle Booking Sheet
+        // 3. BOTTOM WORKSPACE
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
         ) {
-            // Floating Map Action Buttons (Recenter, Pick on Map / Confirm Pin, Expand)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -478,7 +471,6 @@ fun MapDispatchScreen(
                         }
                     }
                 } else {
-                    // Active Trip: Launch Real Google Maps Turn-by-Turn
                     Surface(
                         color = PureWhite,
                         shape = RoundedCornerShape(999.dp),
@@ -504,7 +496,6 @@ fun MapDispatchScreen(
                     }
                 }
 
-                // GPS Locate / Recenter Button
                 Surface(
                     color = PureWhite,
                     shape = CircleShape,
@@ -544,7 +535,6 @@ fun MapDispatchScreen(
                 }
             }
 
-            // Bottom Sheet Surface
             Surface(
                 color = PureWhite,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -707,7 +697,7 @@ private fun IdleBookingBottomSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = if (isExpanded) 520.dp else 330.dp)
+            .heightIn(max = if (isExpanded) 540.dp else 395.dp)
             .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Box(
@@ -725,35 +715,35 @@ private fun IdleBookingBottomSheet(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             // Large Rounded Hospital Search Field
             Surface(
                 color = FieldGrey,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onOpenHospitalPicker() }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = PureBlack, modifier = Modifier.size(21.dp))
-                    Spacer(Modifier.width(12.dp))
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = selectedHospital.name,
                             color = PureBlack,
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${selectedHospital.erDoctors.size} ER Bay Docs Live • ${selectedHospital.icuBedsFree} ICU Beds Free",
+                            text = "${selectedHospital.erDoctors.size} ER Docs Live • ${selectedHospital.icuBedsFree} ICU Free",
                             color = DarkGrey,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -792,43 +782,46 @@ private fun IdleBookingBottomSheet(
                 )
             }
 
-            // Fleet Horizontal Cards
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(RapidMedRepository.fleet) { unit ->
+            // All 3 Fleet Cards Side-by-Side (Zero Clipping, Instant Selection)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RapidMedRepository.fleet.forEach { unit ->
                     val isSelected = unit.id == selectedFleet.id
                     val unitPrice = (unit.baseFare * (100 - activePlan.baseFareDiscountPct) / 100.0).roundToInt()
                     Surface(
                         color = if (isSelected) PureBlack else SoftGreyBg,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, if (isSelected) PureBlack else HairlineGrey),
                         modifier = Modifier
-                            .width(142.dp)
+                            .weight(1f)
                             .clickable { onSelectFleet(unit) }
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column(modifier = Modifier.padding(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${unit.etaMins} min",
+                                    text = "${unit.etaMins}m",
                                     color = if (isSelected) PureWhite.copy(alpha = 0.78f) else DarkGrey,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Icon(
                                     Icons.Rounded.DirectionsCar,
                                     contentDescription = null,
                                     tint = if (isSelected) PureWhite else PureBlack,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = unit.title,
                                 color = if (isSelected) PureWhite else PureBlack,
-                                fontSize = 13.5.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -836,7 +829,7 @@ private fun IdleBookingBottomSheet(
                             Text(
                                 text = "₹$unitPrice",
                                 color = if (isSelected) PureWhite else PureBlack,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Black
                             )
                         }
@@ -844,6 +837,7 @@ private fun IdleBookingBottomSheet(
                 }
             }
 
+            // Unclipped Quick Care Pills or Expanded Detailed Care Rows
             if (!isExpanded) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -897,7 +891,7 @@ private fun IdleBookingBottomSheet(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = HairlineGrey)
         Spacer(Modifier.height(10.dp))
 
@@ -921,7 +915,7 @@ private fun IdleBookingBottomSheet(
                 onClick = onDispatchClick,
                 colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
                 shape = RoundedCornerShape(18.dp),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 15.dp)
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
             ) {
                 Text("Dispatch Now", color = PureWhite, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
@@ -996,7 +990,6 @@ private fun ActiveRideBottomSheet(
                         )
                     }
 
-                    // Rapido / Uber Style 4-Digit Boarding PIN
                     if (isPickupLeg) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text("START PIN", color = MidGrey, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
@@ -1035,7 +1028,6 @@ private fun ActiveRideBottomSheet(
                     trackColor = FieldGrey
                 )
 
-                // Driver & Clinical Crew Strip
                 Surface(color = SoftGreyBg, shape = RoundedCornerShape(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -1070,7 +1062,6 @@ private fun ActiveRideBottomSheet(
                     }
                 }
 
-                // Bottom Action Row
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = onCallDriver,

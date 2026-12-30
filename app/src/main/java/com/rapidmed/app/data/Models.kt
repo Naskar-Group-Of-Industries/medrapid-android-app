@@ -9,7 +9,7 @@ data class NavTurnStep(
     val instruction: String,
     val roadName: String,
     val distanceMeters: Int,
-    val direction: String // "left", "right", "straight", "arrive"
+    val direction: String
 )
 
 data class RouteResult(
