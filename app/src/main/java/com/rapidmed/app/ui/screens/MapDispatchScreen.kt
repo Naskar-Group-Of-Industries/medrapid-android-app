@@ -19,10 +19,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -33,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,21 +41,25 @@ import com.rapidmed.app.ui.components.LiveStreetMapView
 import com.rapidmed.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
 fun MapDispatchScreen(
+    verifiedUser: VerifiedUser,
     selectedCity: CityNetwork,
     selectedHospital: Hospital,
     activePlan: MembershipPlan,
+    planUsage: PlanUsageTracker,
     pendingUnpaidCount: Int,
     onOpenCityPicker: () -> Unit,
     onSelectHospital: (Hospital) -> Unit,
     includePriorityBed: Boolean,
     onTogglePriorityBed: (Boolean) -> Unit,
     onOpenAccountBills: () -> Unit,
-    onInvoiceCreated: (PostPayInvoice) -> Unit
+    onDispatchCreated: (PostPayInvoice, CalculatedDispatchPricing) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -142,7 +145,6 @@ fun MapDispatchScreen(
         }
     }
 
-    // Keyed on hasLocationPermission so live tracking starts the instant permission is granted!
     DisposableEffect(hasLocationPermission) {
         var stopTracking: (() -> Unit)? = null
         if (hasLocationPermission) {
@@ -176,7 +178,7 @@ fun MapDispatchScreen(
 
         when (session.phase) {
             TripPhase.SEARCHING -> {
-                delay(2200)
+                delay(2000)
                 rideSession = session.copy(phase = TripPhase.ARRIVING_TO_PICKUP)
             }
 
@@ -237,32 +239,33 @@ fun MapDispatchScreen(
         }
     }
 
-    val discountedBase = (selectedFleet.baseFare * (100 - activePlan.baseFareDiscountPct) / 100.0).roundToInt()
-    val nurseCost = activePlan.nursePrice
-    val priorityBedCost = activePlan.priorityBedPrice
-    val criticalDocCost = activePlan.criticalDoctorPrice
+    // Derived quota-aware live pricing
+    val livePricing = remember(selectedFleet, activePlan, planUsage, includeNurse, includePriorityBed, includeCriticalDoctor) {
+        RapidMedRepository.calculateDispatchPricing(
+            fleet = selectedFleet,
+            plan = activePlan,
+            usage = planUsage,
+            includeNurse = includeNurse,
+            includePriorityBed = includePriorityBed,
+            includeCriticalDoctor = includeCriticalDoctor
+        )
+    }
 
-    val totalAmount = discountedBase +
-        (if (includeNurse) nurseCost else 0) +
-        (if (includePriorityBed) priorityBedCost else 0) +
-        (if (includeCriticalDoctor) criticalDocCost else 0)
+    val freeNursesLeft = (activePlan.limits.freeNurseQuota - planUsage.freeNursesUsed).coerceAtLeast(0)
+    val freeBedsLeft = (activePlan.limits.freeBedQuota - planUsage.freeBedsUsed).coerceAtLeast(0)
+    val freeDocsLeft = (activePlan.limits.freeDoctorQuota - planUsage.freeDoctorsUsed).coerceAtLeast(0)
 
     val displayedRoutePoints = when {
         rideSession != null && activeNavRoute != null -> activeNavRoute!!.points
         else -> previewRoute?.points ?: emptyList()
     }
 
-    // CLEAN SPLIT-VIEWPORT COLUMN:
-    // Top Box(weight(1f)) = True visible Map Window (so GPS dot & Pick-on-Map pin are ALWAYS centered cleanly!)
-    // Bottom = Crisp Uber-style White Sheet (collapses smoothly when Map is enlarged!)
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(PureWhite)
     ) {
-        // ============================================================
-        // 1. TRUE VISIBLE MAP VIEWPORT (Expands to 100% on tap!)
-        // ============================================================
+        // 1. TRUE VISIBLE MAP VIEWPORT
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -288,7 +291,6 @@ fun MapDispatchScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Pick-on-Map Center Pin — Mathematically centered in the visible map!
             if (isPickOnMapMode && rideSession == null) {
                 Column(
                     modifier = Modifier.align(Alignment.Center).offset(y = (-22).dp),
@@ -312,7 +314,7 @@ fun MapDispatchScreen(
                 }
             }
 
-            // TOP OVERLAY: Turn-by-Turn HUD (During Active Ride) OR Clean Header Pills (Idle)
+            // TOP OVERLAY
             val activeSession = rideSession
             if (activeSession != null && (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP || activeSession.phase == TripPhase.EN_ROUTE_TO_HOSPITAL)) {
                 val steps = activeNavRoute?.steps.orEmpty()
@@ -482,14 +484,14 @@ fun MapDispatchScreen(
                 }
             }
 
-            // RIGHT-SIDE ZOOM CONTROLS (Visible when Map is Enlarged)
-            FadeVisibilityOverlay(
-                visible = isMapEnlarged,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Zoom Controls when Map is Enlarged (outside ColumnScope to avoid Kotlin 2.0 scope trap)
+            if (isMapEnlarged) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 14.dp)
+                ) {
                     FloatingCircleMapBtn(icon = Icons.Rounded.Add, contentDesc = "Zoom In") {
                         zoomDeltaValue = 1.0
                         zoomDeltaTrigger++
@@ -501,7 +503,7 @@ fun MapDispatchScreen(
                 }
             }
 
-            // BOTTOM FLOATING CONTROLS INSIDE MAP VIEWPORT (Never crowded, never overlap!)
+            // BOTTOM FLOATING MAP CONTROLS
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -510,7 +512,6 @@ fun MapDispatchScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left floating action pill
                 if (isMapEnlarged) {
                     Surface(
                         color = PureBlack,
@@ -598,7 +599,6 @@ fun MapDispatchScreen(
                     }
                 }
 
-                // Right floating icon pair: Enlarge Map + Exact GPS Locate
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FloatingCircleMapBtn(
                         icon = if (isMapEnlarged) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
@@ -638,9 +638,7 @@ fun MapDispatchScreen(
             }
         }
 
-        // ============================================================
-        // 2. CRISP BOTTOM SHEET (Collapses cleanly when Map is Enlarged)
-        // ============================================================
+        // 2. CRISP BOTTOM SHEET
         AnimatedVisibility(
             visible = !isMapEnlarged,
             enter = expandVertically() + fadeIn(),
@@ -670,10 +668,22 @@ fun MapDispatchScreen(
                             onShareSos = {
                                 shareSosTrip(context, session)
                             },
+                            onDownloadPdfBill = {
+                                scope.launch {
+                                    val res = InvoicePdfGenerator.generateAndSavePdf(context, session.invoice, verifiedUser)
+                                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                                    if (res.success && res.uri != null) {
+                                        InvoicePdfGenerator.openPdfUri(context, res.uri)
+                                    }
+                                }
+                            },
                             onStartHospitalLeg = {
                                 rideSession = session.copy(phase = TripPhase.EN_ROUTE_TO_HOSPITAL)
                             },
-                            onCancelOrFinish = {
+                            onCompleteHandover = {
+                                rideSession = session.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
+                            },
+                            onCloseSession = {
                                 rideSession = null
                                 activeNavRoute = null
                                 liveAmbulanceCoord = null
@@ -689,6 +699,8 @@ fun MapDispatchScreen(
                             selectedFleet = selectedFleet,
                             onSelectFleet = { selectedFleet = it },
                             activePlan = activePlan,
+                            planUsage = planUsage,
+                            livePricing = livePricing,
                             includeNurse = includeNurse,
                             onToggleNurse = { includeNurse = it },
                             includePriorityBed = includePriorityBed,
@@ -696,25 +708,34 @@ fun MapDispatchScreen(
                             includeCriticalDoctor = includeCriticalDoctor,
                             onToggleCriticalDoctor = { includeCriticalDoctor = it },
                             onOpenCareDetails = { showCareModal = true },
-                            totalAmount = totalAmount,
                             onDispatchClick = {
+                                val timestamp = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
                                 val inv = PostPayInvoice(
                                     invoiceId = "INV-${(10000..99999).random()}",
                                     bookingId = "RM-${(1000..9999).random()}",
+                                    invoiceType = "DISPATCH",
+                                    createdAt = timestamp,
                                     city = selectedCity.name,
                                     pickup = pickupAddress.ifBlank { selectedCity.samplePickup },
                                     hospitalName = selectedHospital.name,
                                     ambulanceTitle = selectedFleet.title,
                                     vehiclePlate = "AS-11-${selectedFleet.platePrefix}-${(1000..9999).random()}",
+                                    originalBaseFare = livePricing.originalBaseFare,
+                                    ambulanceDiscount = livePricing.ambulanceSavings,
+                                    discountLabel = livePricing.discountAppliedLabel ?: "",
                                     includeNurse = includeNurse,
+                                    nurseCharge = livePricing.nurseCost,
                                     includePriorityBed = includePriorityBed,
+                                    priorityBedCharge = livePricing.priorityBedCost,
                                     includeCriticalDoctor = includeCriticalDoctor,
+                                    doctorCharge = livePricing.doctorCost,
                                     planName = activePlan.name,
-                                    totalAmount = totalAmount,
+                                    totalAmount = livePricing.totalPayable,
                                     dueWindowHours = activePlan.settlementWindowHours,
                                     isPaid = false
                                 )
-                                onInvoiceCreated(inv)
+                                onDispatchCreated(inv, livePricing)
+
                                 val startAmb = LatLngPoint(pickupCoord.lat + 0.0075, pickupCoord.lon - 0.0055)
                                 rideSession = ActiveRideSession(
                                     invoice = inv,
@@ -736,7 +757,7 @@ fun MapDispatchScreen(
         }
     }
 
-    // Care Options Detailed Sheet Dialog (Clean, never crowds the map!)
+    // Care Options Detailed Modal (Shows Remaining Quotas Clearly!)
     if (showCareModal) {
         AlertDialog(
             onDismissRequest = { showCareModal = false },
@@ -745,29 +766,29 @@ fun MapDispatchScreen(
             title = {
                 Column {
                     Text("Medical Care Add-Ons", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                    Text("${activePlan.name} rates applied", color = DarkGrey, fontSize = 12.sp)
+                    Text("${activePlan.name} rates & remaining quotas", color = DarkGrey, fontSize = 12.sp)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClinicalRowItem(
                         title = "Special On-Board Nurse",
-                        subtitle = "IV, vitals & stabilization en route.",
-                        priceLabel = if (nurseCost == 0) "FREE" else "+₹$nurseCost",
+                        subtitle = if (freeNursesLeft > 0) "FREE quota available ($freeNursesLeft left)" else "IV, vitals & stabilization en route.",
+                        priceLabel = if (freeNursesLeft > 0) "FREE" else "+₹${activePlan.limits.nurseOverQuotaRate}",
                         checked = includeNurse,
                         onToggle = { includeNurse = it }
                     )
                     ClinicalRowItem(
                         title = "Priority Hospital Admission",
-                        subtitle = "Pre-reserved emergency bed, zero queue.",
-                        priceLabel = if (priorityBedCost == 0) "FREE" else "+₹$priorityBedCost",
+                        subtitle = if (freeBedsLeft > 0) "FREE quota available ($freeBedsLeft left)" else "Pre-reserved bed, zero waiting queue.",
+                        priceLabel = if (freeBedsLeft > 0) "FREE" else "+₹${activePlan.limits.bedMemberRate}",
                         checked = includePriorityBed,
                         onToggle = onTogglePriorityBed
                     )
                     ClinicalRowItem(
                         title = "Critical Patient — Send Doctor",
-                        subtitle = "Doctor rides inside the ambulance.",
-                        priceLabel = if (criticalDocCost == 0) "FREE" else "+₹$criticalDocCost",
+                        subtitle = if (freeDocsLeft > 0) "FREE quota available ($freeDocsLeft left)" else "Doctor rides inside ambulance.",
+                        priceLabel = if (freeDocsLeft > 0) "FREE" else "+₹${activePlan.limits.doctorMemberRate}",
                         checked = includeCriticalDoctor,
                         onToggle = { includeCriticalDoctor = it }
                     )
@@ -844,7 +865,6 @@ fun MapDispatchScreen(
         )
     }
 
-    // GPS Disabled Prompt
     if (showGpsOffDialog) {
         AlertDialog(
             onDismissRequest = { showGpsOffDialog = false },
@@ -878,7 +898,6 @@ fun MapDispatchScreen(
         )
     }
 
-    // Hospital Selector Dialog
     if (showHospitalSheet) {
         AlertDialog(
             onDismissRequest = { showHospitalSheet = false },
@@ -927,23 +946,6 @@ fun MapDispatchScreen(
     }
 }
 
-
-@Composable
-private fun FadeVisibilityOverlay(
-    visible: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = modifier
-    ) {
-        content()
-    }
-}
-
 @Composable
 private fun FloatingCircleMapBtn(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -973,6 +975,8 @@ private fun CompactUberBookingSheet(
     selectedFleet: AmbulanceTier,
     onSelectFleet: (AmbulanceTier) -> Unit,
     activePlan: MembershipPlan,
+    planUsage: PlanUsageTracker,
+    livePricing: CalculatedDispatchPricing,
     includeNurse: Boolean,
     onToggleNurse: (Boolean) -> Unit,
     includePriorityBed: Boolean,
@@ -980,12 +984,11 @@ private fun CompactUberBookingSheet(
     includeCriticalDoctor: Boolean,
     onToggleCriticalDoctor: (Boolean) -> Unit,
     onOpenCareDetails: () -> Unit,
-    totalAmount: Int,
     onDispatchClick: () -> Unit
 ) {
-    val nurseCost = activePlan.nursePrice
-    val priorityBedCost = activePlan.priorityBedPrice
-    val criticalDocCost = activePlan.criticalDoctorPrice
+    val freeNursesLeft = (activePlan.limits.freeNurseQuota - planUsage.freeNursesUsed).coerceAtLeast(0)
+    val freeBedsLeft = (activePlan.limits.freeBedQuota - planUsage.freeBedsUsed).coerceAtLeast(0)
+    val freeDocsLeft = (activePlan.limits.freeDoctorQuota - planUsage.freeDoctorsUsed).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
@@ -993,7 +996,7 @@ private fun CompactUberBookingSheet(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Sleek Connected Uber-Style 2-Stop Route Card (Pickup -> Hospital)
+        // 1. Connected 2-Stop Route Card
         Surface(
             color = SoftGreyBg,
             shape = RoundedCornerShape(20.dp),
@@ -1004,7 +1007,6 @@ private fun CompactUberBookingSheet(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Route Indicator Column (Circle -> Line -> Square)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(end = 12.dp)
@@ -1015,7 +1017,6 @@ private fun CompactUberBookingSheet(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    // Stop 1: Pickup
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1038,7 +1039,6 @@ private fun CompactUberBookingSheet(
 
                     HorizontalDivider(color = HairlineGrey, modifier = Modifier.padding(vertical = 5.dp))
 
-                    // Stop 2: Destination Hospital
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1079,14 +1079,16 @@ private fun CompactUberBookingSheet(
             }
         }
 
-        // 2. Balanced 3-Column Ambulance Selector (Zero Clipping)
+        // 2. Ambulance Selector with Strikethrough Original Price & Explicit % OFF Badge (For Paid Plans!)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             RapidMedRepository.fleet.forEach { unit ->
                 val isSelected = unit.id == selectedFleet.id
-                val unitPrice = (unit.baseFare * (100 - activePlan.baseFareDiscountPct) / 100.0).roundToInt()
+                val (finalPrice, savedAmt) = RapidMedRepository.calculateFleetFare(unit, activePlan, planUsage)
+                val hasDiscount = savedAmt > 0
+
                 Surface(
                     color = if (isSelected) PureBlack else SoftGreyBg,
                     shape = RoundedCornerShape(16.dp),
@@ -1110,13 +1112,29 @@ private fun CompactUberBookingSheet(
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Icon(
-                                Icons.Rounded.DirectionsCar,
-                                contentDescription = null,
-                                tint = if (isSelected) PureWhite else PureBlack,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            if (hasDiscount) {
+                                Surface(
+                                    color = if (isSelected) PureWhite else PureBlack,
+                                    shape = RoundedCornerShape(5.dp)
+                                ) {
+                                    Text(
+                                        text = "${activePlan.baseFareDiscountPct}% OFF",
+                                        color = if (isSelected) PureBlack else PureWhite,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    Icons.Rounded.DirectionsCar,
+                                    contentDescription = null,
+                                    tint = if (isSelected) PureWhite else PureBlack,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
+
                         Text(
                             text = unit.title,
                             color = if (isSelected) PureWhite else PureBlack,
@@ -1125,19 +1143,34 @@ private fun CompactUberBookingSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "₹$unitPrice",
-                            color = if (isSelected) PureWhite else PureBlack,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1
-                        )
+
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "₹$finalPrice",
+                                color = if (isSelected) PureWhite else PureBlack,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1
+                            )
+                            if (hasDiscount) {
+                                Text(
+                                    text = "₹${unit.baseFare}",
+                                    color = if (isSelected) PureWhite.copy(alpha = 0.55f) else MidGrey,
+                                    fontSize = 10.sp,
+                                    textDecoration = TextDecoration.LineThrough,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 3. Clean 2-Line Care Chips (Title + Price — NEVER truncates!) + Info trigger
+        // 3. Quota-Aware Care Chips
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -1145,21 +1178,21 @@ private fun CompactUberBookingSheet(
         ) {
             CareMiniChip(
                 title = "Nurse",
-                priceText = if (nurseCost == 0) "FREE" else "+₹$nurseCost",
+                priceText = if (freeNursesLeft > 0) "FREE ($freeNursesLeft)" else "+₹${activePlan.limits.nurseOverQuotaRate}",
                 selected = includeNurse,
                 onClick = { onToggleNurse(!includeNurse) },
                 modifier = Modifier.weight(1f)
             )
             CareMiniChip(
                 title = "Fast Bed",
-                priceText = if (priorityBedCost == 0) "FREE" else "+₹$priorityBedCost",
+                priceText = if (freeBedsLeft > 0) "FREE ($freeBedsLeft)" else "+₹${activePlan.limits.bedMemberRate}",
                 selected = includePriorityBed,
                 onClick = { onTogglePriorityBed(!includePriorityBed) },
                 modifier = Modifier.weight(1f)
             )
             CareMiniChip(
                 title = "Doctor",
-                priceText = if (criticalDocCost == 0) "FREE" else "+₹$criticalDocCost",
+                priceText = if (freeDocsLeft > 0) "FREE ($freeDocsLeft)" else "+₹${activePlan.limits.doctorMemberRate}",
                 selected = includeCriticalDoctor,
                 onClick = { onToggleCriticalDoctor(!includeCriticalDoctor) },
                 modifier = Modifier.weight(1f)
@@ -1178,7 +1211,7 @@ private fun CompactUberBookingSheet(
             }
         }
 
-        // 4. Clean Action Footer (₹0 Now + Dispatch Now)
+        // 4. Fare Footer with Exact Savings Callout
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1186,13 +1219,18 @@ private fun CompactUberBookingSheet(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "₹0 NOW • PAY IN ${activePlan.settlementWindowHours}H",
-                    color = MidGrey,
+                    text = if (livePricing.totalSavings > 0) {
+                        "SAVE ₹${livePricing.totalSavings} • PAY IN ${activePlan.settlementWindowHours}H"
+                    } else {
+                        "₹0 NOW • PAY IN ${activePlan.settlementWindowHours}H"
+                    },
+                    color = if (livePricing.totalSavings > 0) PureBlack else MidGrey,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text("₹$totalAmount", color = PureBlack, fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 1)
+                Text("₹${livePricing.totalPayable}", color = PureBlack, fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 1)
             }
             Spacer(Modifier.width(10.dp))
             Button(
@@ -1255,8 +1293,10 @@ private fun ActiveRideBottomSheet(
     progress: Float,
     onCallDriver: () -> Unit,
     onShareSos: () -> Unit,
+    onDownloadPdfBill: () -> Unit,
     onStartHospitalLeg: () -> Unit,
-    onCancelOrFinish: () -> Unit
+    onCompleteHandover: () -> Unit,
+    onCloseSession: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -1275,7 +1315,7 @@ private fun ActiveRideBottomSheet(
                 )
                 Text("Alerting ${session.invoice.hospitalName} • ₹0 charged now.", color = DarkGrey, fontSize = 12.5.sp)
                 OutlinedButton(
-                    onClick = onCancelOrFinish,
+                    onClick = onCloseSession,
                     border = BorderStroke(1.dp, PureBlack),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1407,7 +1447,7 @@ private fun ActiveRideBottomSheet(
                         }
                     } else {
                         Button(
-                            onClick = onCancelOrFinish,
+                            onClick = onCompleteHandover,
                             colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1.35f).height(46.dp)
@@ -1418,26 +1458,64 @@ private fun ActiveRideBottomSheet(
                 }
             }
 
+            // AUTO-GENERATED BILL SUMMARY + INSTANT PDF DOWNLOAD AFTER EVERY TRIP!
             TripPhase.ARRIVED_AT_HOSPITAL -> {
-                Text("HANDOVER COMPLETE • ₹0 PAID NOW", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                Text("Arrived at ${session.invoice.hospitalName}", color = PureBlack, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                Text(
-                    text = "Post-pay invoice #${session.invoice.invoiceId} for ₹${session.invoice.totalAmount} has been saved in your Account tab (due within ${session.invoice.dueWindowHours}h).",
-                    color = DarkGrey,
-                    fontSize = 12.5.sp
-                )
-                Button(
-                    onClick = onCancelOrFinish,
-                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)
+                Text("BILL GENERATED • ₹0 PAID NOW", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("Arrived at ${session.invoice.hospitalName}", color = PureBlack, fontSize = 18.sp, fontWeight = FontWeight.Black)
+
+                Surface(color = SoftGreyBg, shape = RoundedCornerShape(14.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BillLine("Invoice #${session.invoice.invoiceId}", "Due in ${session.invoice.dueWindowHours}h")
+                        BillLine("${session.invoice.ambulanceTitle} Base", "₹${session.invoice.originalBaseFare}")
+                        if (session.invoice.ambulanceDiscount > 0) {
+                            BillLine("Plan Discount", "-₹${session.invoice.ambulanceDiscount}")
+                        }
+                        if (session.invoice.includeNurse) {
+                            BillLine("On-Board Nurse", if (session.invoice.nurseCharge == 0) "FREE" else "₹${session.invoice.nurseCharge}")
+                        }
+                        if (session.invoice.includePriorityBed) {
+                            BillLine("Priority Bed", if (session.invoice.priorityBedCharge == 0) "FREE" else "₹${session.invoice.priorityBedCharge}")
+                        }
+                        if (session.invoice.includeCriticalDoctor) {
+                            BillLine("Doctor On-Board", if (session.invoice.doctorCharge == 0) "FREE" else "₹${session.invoice.doctorCharge}")
+                        }
+                        HorizontalDivider(color = HairlineGrey, modifier = Modifier.padding(vertical = 3.dp))
+                        BillLine("Total Post-Pay Bill", "₹${session.invoice.totalAmount}", bold = true)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onDownloadPdfBill,
+                        border = BorderStroke(1.2.dp, PureBlack),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.2f).height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Download PDF", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(
+                        onClick = onCloseSession,
+                        colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(46.dp)
+                    ) {
+                        Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
             else -> Unit
         }
+    }
+}
+
+@Composable
+private fun BillLine(label: String, value: String, bold: Boolean = false) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = if (bold) PureBlack else DarkGrey, fontSize = if (bold) 13.sp else 11.5.sp, fontWeight = if (bold) FontWeight.Black else FontWeight.Normal)
+        Text(value, color = PureBlack, fontSize = if (bold) 13.5.sp else 11.5.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1483,7 +1561,7 @@ private fun ClinicalRowItem(
 private fun shareSosTrip(context: Context, session: ActiveRideSession) {
     val msg = "SOS RapidMed Alert: Ambulance ${session.invoice.vehiclePlate} (${session.invoice.ambulanceTitle}) " +
         "is dispatched from ${session.invoice.pickup} to ${session.invoice.hospitalName}. " +
-        "Track hospital location: https://maps.google.com/?q=${session.hospitalCoord.lat},${session.hospitalCoord.lon}"
+        "Hospital pin: https://maps.google.com/?q=${session.hospitalCoord.lat},${session.hospitalCoord.lon}"
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, msg)

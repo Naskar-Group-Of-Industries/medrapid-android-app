@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rapidmed.app.data.*
 import com.rapidmed.app.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun AccountBillsScreen(
@@ -38,9 +39,11 @@ fun AccountBillsScreen(
     onPayInvoice: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val pendingTotal = invoices.filter { !it.isPaid }.sumOf { it.totalAmount }
     var copiedEmail by remember { mutableStateOf(false) }
     var showEditMedIdDialog by remember { mutableStateOf(false) }
+    var exportingInvoiceId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -50,13 +53,13 @@ fun AccountBillsScreen(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "acc_head") {
             Text("ACCOUNT, MEDICAL ID & BILLS", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(user.fullName, color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
         }
 
         // Verified Account Card
-        item {
+        item(key = "acc_identity") {
             Surface(
                 color = PureWhite,
                 shape = RoundedCornerShape(20.dp),
@@ -81,13 +84,13 @@ fun AccountBillsScreen(
 
                     InfoLine("Active Plan", activePlan.name)
                     InfoLine("UPI AutoPay Safety Backup", if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked")
-                    InfoLine("24-Hour Post-Pay Terms", "Digitally Signed")
+                    InfoLine("Backend Sync Mode", if (BackendConfig.USE_LIVE_BACKEND) "Live Server" else "Ready (Local Sandbox)")
                 }
             }
         }
 
-        // Free Plan Perk: Digital Emergency Medical ID Card
-        item {
+        // Digital Emergency Medical ID
+        item(key = "acc_med_id") {
             Surface(
                 color = PureWhite,
                 shape = RoundedCornerShape(20.dp),
@@ -123,8 +126,8 @@ fun AccountBillsScreen(
             }
         }
 
-        // Pending Balance
-        item {
+        // Pending Balance Card
+        item(key = "acc_balance") {
             Surface(color = PureBlack, shape = RoundedCornerShape(20.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -145,25 +148,26 @@ fun AccountBillsScreen(
             }
         }
 
-        // Invoices
-        item {
-            Text("EMERGENCY DISPATCH INVOICES", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        // Invoices & PDF Downloads
+        item(key = "acc_inv_header") {
+            Text("BILLS & PDF RECEIPTS (${invoices.size})", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
         if (invoices.isEmpty()) {
-            item {
+            item(key = "acc_inv_empty") {
                 Surface(
                     color = PureWhite,
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, HairlineGrey)
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                        Text("No emergency dispatches recorded yet.", color = DarkGrey, fontSize = 13.sp)
+                        Text("Bills are generated automatically after every dispatch or plan purchase.", color = DarkGrey, fontSize = 12.5.sp)
                     }
                 }
             }
         } else {
-            items(invoices) { inv ->
+            items(invoices, key = { it.invoiceId }) { inv ->
+                val isExporting = exportingInvoiceId == inv.invoiceId
                 Surface(
                     color = PureWhite,
                     shape = RoundedCornerShape(18.dp),
@@ -176,7 +180,7 @@ fun AccountBillsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${inv.bookingId} • ${inv.ambulanceTitle}",
+                                text = "${inv.invoiceId} • ${inv.ambulanceTitle}",
                                 color = PureBlack,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
@@ -199,21 +203,56 @@ fun AccountBillsScreen(
                             }
                         }
 
-                        Text("${inv.hospitalName} (${inv.city})", color = DarkGrey, fontSize = 12.sp)
+                        Text("${inv.hospitalName} • ${inv.createdAt}", color = DarkGrey, fontSize = 11.5.sp)
+
+                        if (inv.ambulanceDiscount > 0) {
+                            Text(
+                                text = "Saved ₹${inv.ambulanceDiscount} (${inv.discountLabel})",
+                                color = Charcoal,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("₹${inv.totalAmount}", color = PureBlack, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                            if (!inv.isPaid) {
-                                Button(
-                                    onClick = { onPayInvoice(inv.invoiceId) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                            Text("₹${inv.totalAmount}", color = PureBlack, fontSize = 19.sp, fontWeight = FontWeight.Black)
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        exportingInvoiceId = inv.invoiceId
+                                        scope.launch {
+                                            val result = InvoicePdfGenerator.generateAndSavePdf(context, inv, user)
+                                            exportingInvoiceId = null
+                                            Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                                            if (result.success && result.uri != null) {
+                                                InvoicePdfGenerator.openPdfUri(context, result.uri)
+                                            }
+                                        }
+                                    },
+                                    enabled = !isExporting,
+                                    border = BorderStroke(1.dp, PureBlack),
                                     shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
-                                    Text("Pay via UPI / Card", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Rounded.Download, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (isExporting) "Saving..." else "PDF Bill", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+
+                                if (!inv.isPaid) {
+                                    Button(
+                                        onClick = { onPayInvoice(inv.invoiceId) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text("Pay Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -223,11 +262,11 @@ fun AccountBillsScreen(
         }
 
         // Contact Support
-        item {
+        item(key = "acc_support_head") {
             Text("CONTACT SUPPORT", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
-        item {
+        item(key = "acc_support_card") {
             Surface(
                 color = PureWhite,
                 shape = RoundedCornerShape(20.dp),
@@ -320,7 +359,7 @@ fun AccountBillsScreen(
         }
 
         // Security Notice
-        item {
+        item(key = "acc_policy") {
             Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),

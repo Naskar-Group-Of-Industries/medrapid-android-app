@@ -7,8 +7,8 @@ import org.json.JSONObject
 object LocalStorage {
     private const val PREFS_NAME = "rapidmed_prefs_v4"
     private const val KEY_USER = "verified_user"
-    private const val KEY_PLAN_ID = "active_plan_id"
-    private const val KEY_INVOICES = "postpay_invoices"
+    private const val KEY_USAGE = "plan_usage_v7"
+    private const val KEY_INVOICES = "postpay_invoices_v7"
     private const val KEY_MED_ID = "emergency_medical_id"
 
     fun saveUser(context: Context, user: VerifiedUser) {
@@ -71,18 +71,42 @@ object LocalStorage {
         }
     }
 
-    fun savePlanId(context: Context, planId: String) {
+    fun savePlanUsage(context: Context, usage: PlanUsageTracker) {
+        val json = JSONObject().apply {
+            put("activePlanId", usage.activePlanId)
+            put("activeTenure", usage.activeTenure.name)
+            put("ridesUsed", usage.ridesUsed)
+            put("freeNursesUsed", usage.freeNursesUsed)
+            put("freeBedsUsed", usage.freeBedsUsed)
+            put("freeDoctorsUsed", usage.freeDoctorsUsed)
+        }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_PLAN_ID, planId)
+            .putString(KEY_USAGE, json.toString())
             .apply()
     }
 
-    fun loadPlan(context: Context): MembershipPlan {
-        val planId = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PLAN_ID, null) ?: return RapidMedRepository.freePlan
-        return RapidMedRepository.allPlans.find { it.id == planId }
-            ?: RapidMedRepository.freePlan
+    fun loadPlanUsage(context: Context): PlanUsageTracker {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_USAGE, null) ?: return PlanUsageTracker()
+        return try {
+            val json = JSONObject(raw)
+            val tenure = try {
+                BillingTenure.valueOf(json.optString("activeTenure", "MONTHLY"))
+            } catch (_: Exception) {
+                BillingTenure.MONTHLY
+            }
+            PlanUsageTracker(
+                activePlanId = json.optString("activePlanId", "free_0"),
+                activeTenure = tenure,
+                ridesUsed = json.optInt("ridesUsed", 0),
+                freeNursesUsed = json.optInt("freeNursesUsed", 0),
+                freeBedsUsed = json.optInt("freeBedsUsed", 0),
+                freeDoctorsUsed = json.optInt("freeDoctorsUsed", 0)
+            )
+        } catch (_: Exception) {
+            PlanUsageTracker()
+        }
     }
 
     fun saveInvoices(context: Context, invoices: List<PostPayInvoice>) {
@@ -91,14 +115,22 @@ object LocalStorage {
             arr.put(JSONObject().apply {
                 put("invoiceId", inv.invoiceId)
                 put("bookingId", inv.bookingId)
+                put("invoiceType", inv.invoiceType)
+                put("createdAt", inv.createdAt)
                 put("city", inv.city)
                 put("pickup", inv.pickup)
                 put("hospitalName", inv.hospitalName)
                 put("ambulanceTitle", inv.ambulanceTitle)
                 put("vehiclePlate", inv.vehiclePlate)
+                put("originalBaseFare", inv.originalBaseFare)
+                put("ambulanceDiscount", inv.ambulanceDiscount)
+                put("discountLabel", inv.discountLabel)
                 put("includeNurse", inv.includeNurse)
+                put("nurseCharge", inv.nurseCharge)
                 put("includePriorityBed", inv.includePriorityBed)
+                put("priorityBedCharge", inv.priorityBedCharge)
                 put("includeCriticalDoctor", inv.includeCriticalDoctor)
+                put("doctorCharge", inv.doctorCharge)
                 put("planName", inv.planName)
                 put("totalAmount", inv.totalAmount)
                 put("dueWindowHours", inv.dueWindowHours)
@@ -123,14 +155,22 @@ object LocalStorage {
                     PostPayInvoice(
                         invoiceId = obj.getString("invoiceId"),
                         bookingId = obj.getString("bookingId"),
+                        invoiceType = obj.optString("invoiceType", "DISPATCH"),
+                        createdAt = obj.optString("createdAt", "Today"),
                         city = obj.getString("city"),
-                        pickup = obj.getString("pickup"),
+                        pickup = obj.optString("pickup", ""),
                         hospitalName = obj.getString("hospitalName"),
                         ambulanceTitle = obj.getString("ambulanceTitle"),
-                        vehiclePlate = obj.getString("vehiclePlate"),
+                        vehiclePlate = obj.optString("vehiclePlate", ""),
+                        originalBaseFare = obj.optInt("originalBaseFare", obj.getInt("totalAmount")),
+                        ambulanceDiscount = obj.optInt("ambulanceDiscount", 0),
+                        discountLabel = obj.optString("discountLabel", ""),
                         includeNurse = obj.optBoolean("includeNurse", false),
-                        includePriorityBed = obj.optBoolean("includePriorityBed", obj.optBoolean("includeEmergencyAppt", false)),
+                        nurseCharge = obj.optInt("nurseCharge", 0),
+                        includePriorityBed = obj.optBoolean("includePriorityBed", false),
+                        priorityBedCharge = obj.optInt("priorityBedCharge", 0),
                         includeCriticalDoctor = obj.optBoolean("includeCriticalDoctor", false),
+                        doctorCharge = obj.optInt("doctorCharge", 0),
                         planName = obj.optString("planName", "Rapid Free"),
                         totalAmount = obj.getInt("totalAmount"),
                         dueWindowHours = obj.optInt("dueWindowHours", 24),

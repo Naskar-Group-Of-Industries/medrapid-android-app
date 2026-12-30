@@ -1,13 +1,11 @@
-# RapidMed v6 — Native Android App
+# RapidMed v7 — Native Android App (Production Architecture)
 
-Minimalist monochrome black, white & grey emergency ambulance dispatch app.
+Minimalist black, white & grey emergency ambulance dispatch Android app built with Kotlin & Jetpack Compose.
 
-## What's Fixed & Added in v6
-- **Landing Page Architecture Rebuilt (Zero Overlap & Alignment Bugs)**:
-  - Split-pane responsive map viewport (`Column` with `Modifier.weight(1f)` map container + crisp bottom sheet) so the user's GPS pin, Pick-on-Map crosshair, and route are **always centered in the visible map area**—never hidden behind the bottom sheet.
-  - Sleek Uber-style connected 2-stop Route Card (Pickup -> Hospital) with zero wasted height.
-  - Non-janky map updates (overlays only rebuild when coordinates or route change, preserving smooth pan/zoom/tap gestures).
-  - Live GPS tracking automatically activates the instant permission is granted (`DisposableEffect(hasLocationPermission)`).
-  - Scroll-safe Welcome screen (`WelcomeHeroStep`) that adapts cleanly to any screen size or font scale.
-- **New `Rapid Free` (₹0/month) Plan + Working Emergency Medical ID**:
-  - Added **Rapid Free (₹0/mo)** as a full tier in the Pass tab with zero platform fees, live hospital/doctor status, 24h post-pay, SOS family trip sharing, and an editable **Emergency Medical ID** (Blood Group, Allergies, Emergency Contact) saved in Account.
+## What's New in v7
+- **Indian-Market Realistic Pricing & Tenures**: Rapid Free (₹0) + 6 Paid Plans starting at **₹79/month** up to **₹1,299/month** with **Monthly / 3 Months (-12%) / 6 Months (-20%) / Annual (-30%)** tenures.
+- **Anti-Loss Quota Engine**: Per-cycle usage limits on Free Nurses, Priority Beds, Critical Doctors, and discounted ambulance trips (plus per-trip rupee caps) tracked automatically so the platform never runs at a loss.
+- **Fixed-Size 3D Flip Membership Cards + Buy Now Checkout**: Tap any plan card to flip in 3D (`graphicsLayer` spring animation) and inspect extended features & fair-use limits without changing card size. Includes full **Buy Now** checkout modal.
+- **Visible Ambulance Pricing Discounts**: Paid plans show strikethrough base fare, discounted fare, and exact `% OFF` badges directly on the ambulance selector cards.
+- **Automatic Itemized Billing & Native PDF Downloads**: Generates an itemized bill after every dispatch and membership purchase with 1-tap **Download PDF** directly to `Downloads/RapidMed/` using Android `PdfDocument` + `MediaStore.Downloads`.
+- **Backend-Ready Server Layer**: `BackendApiClient.kt` + `server-blueprint/` (PostgreSQL schema + REST API contract) ready to connect with a single config switch.

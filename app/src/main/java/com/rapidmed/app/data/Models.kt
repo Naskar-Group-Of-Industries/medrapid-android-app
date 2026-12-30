@@ -1,10 +1,14 @@
 package com.rapidmed.app.data
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LatLngPoint(
     val lat: Double,
     val lon: Double
 )
 
+@Immutable
 data class NavTurnStep(
     val instruction: String,
     val roadName: String,
@@ -12,6 +16,7 @@ data class NavTurnStep(
     val direction: String
 )
 
+@Immutable
 data class RouteResult(
     val points: List<LatLngPoint>,
     val steps: List<NavTurnStep>,
@@ -19,12 +24,14 @@ data class RouteResult(
     val durationSeconds: Int
 )
 
+@Immutable
 data class EmergencyDoctor(
     val name: String,
     val specialty: String,
     val shift: String = "On Duty Now"
 )
 
+@Immutable
 data class Hospital(
     val id: String,
     val name: String,
@@ -36,6 +43,7 @@ data class Hospital(
     val emergencyDoctors: List<EmergencyDoctor>
 )
 
+@Immutable
 data class CityNetwork(
     val name: String,
     val samplePickup: String,
@@ -45,6 +53,7 @@ data class CityNetwork(
     val hospitals: List<Hospital>
 )
 
+@Immutable
 data class AmbulanceTier(
     val id: String,
     val title: String,
@@ -54,6 +63,32 @@ data class AmbulanceTier(
     val platePrefix: String
 )
 
+enum class BillingTenure(
+    val shortLabel: String,
+    val fullLabel: String,
+    val months: Int,
+    val savingsPct: Int
+) {
+    MONTHLY("1M", "Monthly", 1, 0),
+    QUARTERLY("3M", "3 Months", 3, 12),
+    HALF_YEARLY("6M", "6 Months", 6, 20),
+    YEARLY("1Y", "Yearly", 12, 30)
+}
+
+@Immutable
+data class PlanQuotaLimits(
+    val maxDiscountedRidesPerCycle: Int,
+    val maxAmbulanceDiscountCapInr: Int,
+    val freeNurseQuota: Int,
+    val nurseOverQuotaRate: Int,
+    val freeBedQuota: Int,
+    val bedMemberRate: Int,
+    val freeDoctorQuota: Int,
+    val doctorMemberRate: Int,
+    val limitSummaryLines: List<String>
+)
+
+@Immutable
 data class MembershipPlan(
     val id: String,
     val name: String,
@@ -61,13 +96,51 @@ data class MembershipPlan(
     val coverageLabel: String,
     val badge: String?,
     val baseFareDiscountPct: Int,
-    val nursePrice: Int,
-    val priorityBedPrice: Int,
-    val criticalDoctorPrice: Int,
     val settlementWindowHours: Int,
-    val perks: List<String>
+    val frontHighlights: List<String>,
+    val backExtendedFeatures: List<String>,
+    val limits: PlanQuotaLimits
+) {
+    fun priceForTenure(tenure: BillingTenure): Int {
+        if (monthlyPrice == 0) return 0
+        val gross = monthlyPrice * tenure.months
+        val net = gross * (100 - tenure.savingsPct) / 100.0
+        return kotlin.math.round(net).toInt()
+    }
+
+    fun effectiveMonthlyPrice(tenure: BillingTenure): Int {
+        if (monthlyPrice == 0) return 0
+        return kotlin.math.round(priceForTenure(tenure).toDouble() / tenure.months).toInt()
+    }
+}
+
+@Immutable
+data class PlanUsageTracker(
+    val activePlanId: String = "free_0",
+    val activeTenure: BillingTenure = BillingTenure.MONTHLY,
+    val ridesUsed: Int = 0,
+    val freeNursesUsed: Int = 0,
+    val freeBedsUsed: Int = 0,
+    val freeDoctorsUsed: Int = 0
 )
 
+@Immutable
+data class CalculatedDispatchPricing(
+    val originalBaseFare: Int,
+    val discountedBaseFare: Int,
+    val ambulanceSavings: Int,
+    val discountAppliedLabel: String?,
+    val nurseCost: Int,
+    val nurseQuotaUsed: Boolean,
+    val priorityBedCost: Int,
+    val bedQuotaUsed: Boolean,
+    val doctorCost: Int,
+    val doctorQuotaUsed: Boolean,
+    val totalPayable: Int,
+    val totalSavings: Int
+)
+
+@Immutable
 data class VerifiedUser(
     val fullName: String,
     val phoneNumber: String,
@@ -76,6 +149,7 @@ data class VerifiedUser(
     val upiMandateLinked: Boolean = false
 )
 
+@Immutable
 data class EmergencyMedicalId(
     val bloodGroup: String = "Not Set",
     val allergies: String = "None listed",
@@ -91,6 +165,7 @@ enum class TripPhase {
     ARRIVED_AT_HOSPITAL
 }
 
+@Immutable
 data class ActiveRideSession(
     val invoice: PostPayInvoice,
     val phase: TripPhase,
@@ -103,17 +178,26 @@ data class ActiveRideSession(
     val ambulanceStartCoord: LatLngPoint
 )
 
+@Immutable
 data class PostPayInvoice(
     val invoiceId: String,
     val bookingId: String,
+    val invoiceType: String = "DISPATCH", // "DISPATCH" or "MEMBERSHIP"
+    val createdAt: String,
     val city: String,
     val pickup: String,
     val hospitalName: String,
     val ambulanceTitle: String,
     val vehiclePlate: String,
+    val originalBaseFare: Int,
+    val ambulanceDiscount: Int,
+    val discountLabel: String,
     val includeNurse: Boolean,
+    val nurseCharge: Int,
     val includePriorityBed: Boolean,
+    val priorityBedCharge: Int,
     val includeCriticalDoctor: Boolean,
+    val doctorCharge: Int,
     val planName: String,
     val totalAmount: Int,
     val dueWindowHours: Int,
