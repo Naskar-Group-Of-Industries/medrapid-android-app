@@ -217,42 +217,44 @@ private fun WelcomeHeroStep(
     onSignUp: () -> Unit,
     onSignIn: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Scrollable top & centerpiece so it NEVER clips on any phone or font scale
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(PureBlack, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(PureBlack, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text("RapidMed", color = PureBlack, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
                 }
-                Spacer(Modifier.width(10.dp))
-                Text("RapidMed", color = PureBlack, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
+
+                Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
+                    Text(
+                        text = "24/7 LIVE",
+                        color = PureBlack,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                    )
+                }
             }
 
-            Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
-                Text(
-                    text = "24/7 LIVE",
-                    color = PureBlack,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                )
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Surface(
                 color = PureBlack,
                 shape = RoundedCornerShape(28.dp),
@@ -260,7 +262,7 @@ private fun WelcomeHeroStep(
             ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -283,9 +285,9 @@ private fun WelcomeHeroStep(
                     Text(
                         text = "Emergency care,\nzero delay.",
                         color = PureWhite,
-                        fontSize = 34.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.Black,
-                        lineHeight = 38.sp,
+                        lineHeight = 36.sp,
                         letterSpacing = (-1.0).sp
                     )
 
@@ -298,32 +300,40 @@ private fun WelcomeHeroStep(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HighlightStrip(Icons.Rounded.Speed, "4-Minute Avg Dispatch", "Exact GPS pickup & live turn-by-turn tracking")
                 HighlightStrip(Icons.Rounded.MedicalServices, "Emergency Doctors & On-Board Care", "Optional nurse, priority hospital bed & doctor dispatch")
-                HighlightStrip(Icons.Rounded.VerifiedUser, "₹0 Upfront • 24-Hour Post-Pay", "Verify once via OTP and never stall at checkout")
+                HighlightStrip(Icons.Rounded.VerifiedUser, "Free Plan Included • 24h Post-Pay", "Start free forever with ₹0 upfront emergency billing")
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onSignUp,
-                colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().height(56.dp)
+        // Fixed Bottom CTA Footer
+        Surface(color = PureWhite) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Create Verified Account", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
-            }
+                Button(
+                    onClick = onSignUp,
+                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                ) {
+                    Text("Create Verified Account", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+                }
 
-            OutlinedButton(
-                onClick = onSignIn,
-                border = BorderStroke(1.2.dp, HairlineGrey),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().height(54.dp)
-            ) {
-                Text("Already registered? Sign In", color = PureBlack, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(
+                    onClick = onSignIn,
+                    border = BorderStroke(1.2.dp, HairlineGrey),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text("Already registered? Sign In", color = PureBlack, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

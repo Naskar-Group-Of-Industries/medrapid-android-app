@@ -11,10 +11,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +29,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +61,13 @@ fun MapDispatchScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
     var pickupAddress by remember(selectedCity.name) { mutableStateOf(selectedCity.samplePickup) }
     var pickupCoord by remember(selectedCity.name) { mutableStateOf(selectedCity.defaultPickupCoord) }
     var userExactGpsCoord by remember { mutableStateOf<LatLngPoint?>(null) }
@@ -79,8 +87,9 @@ fun MapDispatchScreen(
     var selectedFleet by remember { mutableStateOf(RapidMedRepository.fleet.first()) }
     var includeNurse by remember { mutableStateOf(false) }
     var includeCriticalDoctor by remember { mutableStateOf(false) }
-    var isSheetExpanded by remember { mutableStateOf(false) }
+    var showCareModal by remember { mutableStateOf(false) }
     var showHospitalSheet by remember { mutableStateOf(false) }
+    var showPickupEditDialog by remember { mutableStateOf(false) }
 
     // Live Uber/Rapido Navigation State
     var rideSession by remember { mutableStateOf<ActiveRideSession?>(null) }
@@ -106,7 +115,7 @@ fun MapDispatchScreen(
                     }
                 }
                 mapCameraTarget = fix.point
-                targetZoom = 17.2
+                targetZoom = 17.0
                 cameraTrigger++
             },
             onError = { msg ->
@@ -125,19 +134,18 @@ fun MapDispatchScreen(
     ) { perms ->
         val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        hasLocationPermission = granted
         if (granted) {
             triggerExactGpsLock(movePickupToGps = true)
         } else {
-            Toast.makeText(context, "Allow location permission to find your exact position.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Allow location permission to locate your exact position.", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // Continuous background live GPS dot tracking while permission is granted
-    DisposableEffect(Unit) {
-        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    // Keyed on hasLocationPermission so live tracking starts the instant permission is granted!
+    DisposableEffect(hasLocationPermission) {
         var stopTracking: (() -> Unit)? = null
-        if (hasFine || hasCoarse) {
+        if (hasLocationPermission) {
             stopTracking = LocationHelper.startLiveTracking(context) { fix ->
                 val isFirstFix = userExactGpsCoord == null
                 userExactGpsCoord = fix.point
@@ -244,381 +252,326 @@ fun MapDispatchScreen(
         else -> previewRoute?.points ?: emptyList()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Full-bleed Monochrome Street Map (Tap anywhere on map to enlarge/restore!)
-        LiveStreetMapView(
-            centerTarget = mapCameraTarget,
-            targetZoom = targetZoom,
-            cameraMoveTrigger = cameraTrigger,
-            zoomDeltaTrigger = zoomDeltaTrigger,
-            zoomDeltaValue = zoomDeltaValue,
-            pickupCoord = pickupCoord,
-            userExactGpsCoord = userExactGpsCoord,
-            hospitalCoord = selectedHospital.location,
-            hospitalLabel = selectedHospital.name,
-            nearbyAmbulances = selectedCity.nearbyUnitOffsets,
-            liveAmbulanceCoord = if (rideSession != null) liveAmbulanceCoord else null,
-            routePoints = displayedRoutePoints,
-            isPickOnMapMode = isPickOnMapMode,
-            onMapCenterChanged = { draggedMapCenter = it },
-            onMapSingleTap = {
-                isMapEnlarged = !isMapEnlarged
-                if (isMapEnlarged) {
-                    isSheetExpanded = false
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+    // CLEAN SPLIT-VIEWPORT COLUMN:
+    // Top Box(weight(1f)) = True visible Map Window (so GPS dot & Pick-on-Map pin are ALWAYS centered cleanly!)
+    // Bottom = Crisp Uber-style White Sheet (collapses smoothly when Map is enlarged!)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PureWhite)
+    ) {
+        // ============================================================
+        // 1. TRUE VISIBLE MAP VIEWPORT (Expands to 100% on tap!)
+        // ============================================================
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(SoftGreyBg)
+        ) {
+            LiveStreetMapView(
+                centerTarget = mapCameraTarget,
+                targetZoom = targetZoom,
+                cameraMoveTrigger = cameraTrigger,
+                zoomDeltaTrigger = zoomDeltaTrigger,
+                zoomDeltaValue = zoomDeltaValue,
+                pickupCoord = pickupCoord,
+                userExactGpsCoord = userExactGpsCoord,
+                hospitalCoord = selectedHospital.location,
+                hospitalLabel = selectedHospital.name,
+                nearbyAmbulances = selectedCity.nearbyUnitOffsets,
+                liveAmbulanceCoord = if (rideSession != null) liveAmbulanceCoord else null,
+                routePoints = displayedRoutePoints,
+                isPickOnMapMode = isPickOnMapMode,
+                onMapCenterChanged = { draggedMapCenter = it },
+                onMapSingleTap = { isMapEnlarged = !isMapEnlarged },
+                modifier = Modifier.fillMaxSize()
+            )
 
-        // Pick-on-Map Center Drag Pin
-        if (isPickOnMapMode && rideSession == null) {
-            Column(
-                modifier = Modifier.align(Alignment.Center).offset(y = (-24).dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            // Pick-on-Map Center Pin — Mathematically centered in the visible map!
+            if (isPickOnMapMode && rideSession == null) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).offset(y = (-22).dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        color = PureBlack,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.shadow(8.dp, RoundedCornerShape(999.dp))
+                    ) {
+                        Text(
+                            text = "Drag map to set pickup",
+                            color = PureWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Icon(Icons.Rounded.PinDrop, contentDescription = "Pickup Pin", tint = PureBlack, modifier = Modifier.size(36.dp))
+                }
+            }
+
+            // TOP OVERLAY: Turn-by-Turn HUD (During Active Ride) OR Clean Header Pills (Idle)
+            val activeSession = rideSession
+            if (activeSession != null && (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP || activeSession.phase == TripPhase.EN_ROUTE_TO_HOSPITAL)) {
+                val steps = activeNavRoute?.steps.orEmpty()
+                val currentStep = steps.getOrNull(currentStepIndex)
+                val turnIcon = when (currentStep?.direction) {
+                    "left" -> Icons.Rounded.TurnLeft
+                    "right" -> Icons.Rounded.TurnRight
+                    "arrive" -> Icons.Rounded.Flag
+                    else -> Icons.Rounded.Straight
+                }
+
                 Surface(
                     color = PureBlack,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.shadow(8.dp, RoundedCornerShape(999.dp))
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .shadow(12.dp, RoundedCornerShape(20.dp))
                 ) {
-                    Text(
-                        text = "Move map to set exact pickup",
-                        color = PureWhite,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Icon(Icons.Rounded.PinDrop, contentDescription = "Pickup Pin", tint = PureBlack, modifier = Modifier.size(38.dp))
-            }
-        }
-
-        // 2. TOP OVERLAY
-        val activeSession = rideSession
-        if (activeSession != null && (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP || activeSession.phase == TripPhase.EN_ROUTE_TO_HOSPITAL)) {
-            val steps = activeNavRoute?.steps.orEmpty()
-            val currentStep = steps.getOrNull(currentStepIndex)
-            val turnIcon = when (currentStep?.direction) {
-                "left" -> Icons.Rounded.TurnLeft
-                "right" -> Icons.Rounded.TurnRight
-                "arrive" -> Icons.Rounded.Flag
-                else -> Icons.Rounded.Straight
-            }
-
-            Surface(
-                color = PureBlack,
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .shadow(14.dp, RoundedCornerShape(22.dp))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .background(Charcoal, RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(turnIcon, contentDescription = null, tint = PureWhite, modifier = Modifier.size(28.dp))
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP) {
-                                "AMBULANCE ARRIVING • ${formatDistance(remainingMeters)}"
-                            } else {
-                                "HEADING TO HOSPITAL • ${formatDistance(remainingMeters)}"
-                            },
-                            color = MidGrey,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = currentStep?.instruction ?: "Navigating fastest emergency route",
-                            color = PureWhite,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Surface(color = PureWhite, shape = RoundedCornerShape(12.dp)) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        Box(
+                            modifier = Modifier.size(42.dp).background(Charcoal, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text("$remainingMins", color = PureBlack, fontSize = 16.sp, fontWeight = FontWeight.Black)
-                            Text("min", color = DarkGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Icon(turnIcon, contentDescription = null, tint = PureWhite, modifier = Modifier.size(26.dp))
                         }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = PureWhite,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.shadow(6.dp, RoundedCornerShape(999.dp))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .background(PureBlack, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(13.dp))
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text("RapidMed", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = (-0.4).sp)
-                        }
-                    }
-
-                    Surface(
-                        color = PureWhite,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier
-                            .shadow(6.dp, RoundedCornerShape(999.dp))
-                            .clickable { onOpenCityPicker() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(selectedCity.name, color = PureBlack, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = DarkGrey, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-
-                // Live status strip (shows exact GPS status & hospital distance)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = PureWhite.copy(alpha = 0.96f),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, HairlineGrey)
-                    ) {
-                        val distKmStr = previewRoute?.let { String.format(Locale.US, "%.1f km", it.totalDistanceMeters / 1000.0) }
-                            ?: "${selectedHospital.distanceKm} km"
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(modifier = Modifier.size(7.dp).background(PureBlack, CircleShape))
-                            Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = when {
-                                    isLocatingGps -> "Finding your exact GPS location..."
-                                    isMapEnlarged -> "Full Map • Tap map to return"
-                                    else -> "${selectedCity.readyUnits} ambulances • $distKmStr to Hospital"
+                                text = if (activeSession.phase == TripPhase.ARRIVING_TO_PICKUP) {
+                                    "AMBULANCE ARRIVING • ${formatDistance(remainingMeters)}"
+                                } else {
+                                    "HEADING TO HOSPITAL • ${formatDistance(remainingMeters)}"
                                 },
-                                color = Charcoal,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                                color = MidGrey,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = currentStep?.instruction ?: "Navigating fastest route",
+                                color = PureWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(color = PureWhite, shape = RoundedCornerShape(12.dp)) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text("$remainingMins", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                Text("min", color = DarkGrey, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
-
-                    if (pendingUnpaidCount > 0 && !isMapEnlarged) {
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Surface(
-                            color = PureBlack,
+                            color = PureWhite,
                             shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.clickable { onOpenAccountBills() }
+                            modifier = Modifier.shadow(5.dp, RoundedCornerShape(999.dp))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = PureWhite, modifier = Modifier.size(13.dp))
+                                Box(
+                                    modifier = Modifier.size(20.dp).background(PureBlack, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(13.dp))
+                                }
+                                Spacer(Modifier.width(7.dp))
+                                Text("RapidMed", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 14.5.sp, letterSpacing = (-0.4).sp)
+                            }
+                        }
+
+                        Surface(
+                            color = PureWhite,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .shadow(5.dp, RoundedCornerShape(999.dp))
+                                .clickable { onOpenCityPicker() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("$pendingUnpaidCount Due", color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(selectedCity.name, color = PureBlack, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = DarkGrey, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = PureWhite.copy(alpha = 0.96f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, HairlineGrey)
+                        ) {
+                            val distKmStr = previewRoute?.let { String.format(Locale.US, "%.1f km", it.totalDistanceMeters / 1000.0) }
+                                ?: "${selectedHospital.distanceKm} km"
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.size(7.dp).background(PureBlack, CircleShape))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        isLocatingGps -> "Finding your exact GPS..."
+                                        isMapEnlarged -> "Full Map • Tap map to return"
+                                        else -> "${selectedCity.readyUnits} units • $distKmStr • ${activePlan.name}"
+                                    },
+                                    color = Charcoal,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (pendingUnpaidCount > 0 && !isMapEnlarged) {
+                            Surface(
+                                color = PureBlack,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.clickable { onOpenAccountBills() }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = PureWhite, modifier = Modifier.size(12.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("$pendingUnpaidCount Due", color = PureWhite, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // 3. FLOATING ZOOM + / - CONTROLS (Visible when Map is Enlarged)
-        AnimatedVisibility(
-            visible = isMapEnlarged,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 16.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    color = PureWhite,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .shadow(6.dp, CircleShape)
-                        .clickable {
-                            zoomDeltaValue = 1.0
-                            zoomDeltaTrigger++
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Zoom In", tint = PureBlack)
+            // RIGHT-SIDE ZOOM CONTROLS (Visible when Map is Enlarged)
+            AnimatedVisibility(
+                visible = isMapEnlarged,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FloatingCircleMapBtn(icon = Icons.Rounded.Add, contentDesc = "Zoom In") {
+                        zoomDeltaValue = 1.0
+                        zoomDeltaTrigger++
                     }
-                }
-                Surface(
-                    color = PureWhite,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .shadow(6.dp, CircleShape)
-                        .clickable {
-                            zoomDeltaValue = -1.0
-                            zoomDeltaTrigger++
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "Zoom Out", tint = PureBlack)
+                    FloatingCircleMapBtn(icon = Icons.Rounded.Remove, contentDesc = "Zoom Out") {
+                        zoomDeltaValue = -1.0
+                        zoomDeltaTrigger++
                     }
                 }
             }
-        }
 
-        // 4. BOTTOM WORKSPACE (Collapses smoothly when Map is Enlarged)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-        ) {
-            // Floating Controls Row above Sheet (or floating at bottom when enlarged)
+            // BOTTOM FLOATING CONTROLS INSIDE MAP VIEWPORT (Never crowded, never overlap!)
             Row(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = if (isMapEnlarged) 16.dp else 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Left floating action pill
                 if (isMapEnlarged) {
-                    // Restore Sheet Button
                     Surface(
                         color = PureBlack,
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
-                            .shadow(10.dp, RoundedCornerShape(999.dp))
+                            .shadow(8.dp, RoundedCornerShape(999.dp))
                             .clickable { isMapEnlarged = false }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                text = if (rideSession != null) "Show Live Trip ($remainingMins min)" else "Show Booking Panel",
+                                text = if (rideSession != null) "Show Trip ($remainingMins min)" else "Show Booking Panel",
                                 color = PureWhite,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
                         }
                     }
                 } else if (rideSession == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            color = if (isPickOnMapMode) PureBlack else PureWhite,
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier
-                                .shadow(6.dp, RoundedCornerShape(999.dp))
-                                .clickable {
-                                    if (isPickOnMapMode) {
-                                        pickupCoord = draggedMapCenter
-                                        isPickOnMapMode = false
-                                        scope.launch {
-                                            pickupAddress = LocationHelper.reverseGeocodeAddress(context, draggedMapCenter)
-                                        }
-                                    } else {
-                                        isPickOnMapMode = true
-                                        isSheetExpanded = false
+                    Surface(
+                        color = if (isPickOnMapMode) PureBlack else PureWhite,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .shadow(5.dp, RoundedCornerShape(999.dp))
+                            .clickable {
+                                if (isPickOnMapMode) {
+                                    pickupCoord = draggedMapCenter
+                                    isPickOnMapMode = false
+                                    scope.launch {
+                                        pickupAddress = LocationHelper.reverseGeocodeAddress(context, draggedMapCenter)
                                     }
+                                } else {
+                                    isPickOnMapMode = true
                                 }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Rounded.PinDrop,
-                                    contentDescription = null,
-                                    tint = if (isPickOnMapMode) PureWhite else PureBlack,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = if (isPickOnMapMode) "Confirm Pin" else "Pick on Map",
-                                    color = if (isPickOnMapMode) PureWhite else PureBlack,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        if (!isPickOnMapMode) {
-                            Surface(
-                                color = PureWhite,
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier
-                                    .shadow(6.dp, RoundedCornerShape(999.dp))
-                                    .clickable { isSheetExpanded = !isSheetExpanded }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        if (isSheetExpanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = null,
-                                        tint = PureBlack,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isSheetExpanded) "Close" else "Care Options",
-                                        color = PureBlack,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                            Icon(
+                                Icons.Rounded.PinDrop,
+                                contentDescription = null,
+                                tint = if (isPickOnMapMode) PureWhite else PureBlack,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isPickOnMapMode) "Confirm Pickup Pin" else "Pin on Map",
+                                color = if (isPickOnMapMode) PureWhite else PureBlack,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
                         }
                     }
                 } else {
@@ -626,7 +579,7 @@ fun MapDispatchScreen(
                         color = PureWhite,
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
-                            .shadow(6.dp, RoundedCornerShape(999.dp))
+                            .shadow(5.dp, RoundedCornerShape(999.dp))
                             .clickable {
                                 val dest = if (rideSession!!.phase == TripPhase.ARRIVING_TO_PICKUP) {
                                     rideSession!!.pickupCoord
@@ -637,66 +590,74 @@ fun MapDispatchScreen(
                             }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Navigation, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Google Maps Nav", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Icon(Icons.Rounded.Navigation, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Google Maps", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
 
-                // High-Accuracy Exact GPS Button
-                Surface(
-                    color = if (isLocatingGps) PureBlack else PureWhite,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .shadow(6.dp, CircleShape)
-                        .clickable {
-                            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                            if (hasFine || hasCoarse) {
-                                triggerExactGpsLock(movePickupToGps = rideSession == null)
-                            } else {
-                                gpsLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                // Right floating icon pair: Enlarge Map + Exact GPS Locate
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FloatingCircleMapBtn(
+                        icon = if (isMapEnlarged) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                        contentDesc = if (isMapEnlarged) "Minimize Map" else "Enlarge Map"
+                    ) {
+                        isMapEnlarged = !isMapEnlarged
+                    }
+
+                    Surface(
+                        color = if (isLocatingGps) PureBlack else PureWhite,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clickable {
+                                if (hasLocationPermission) {
+                                    triggerExactGpsLock(movePickupToGps = rideSession == null)
+                                } else {
+                                    gpsLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
                                     )
-                                )
+                                }
                             }
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isLocatingGps) {
-                            CircularProgressIndicator(
-                                color = PureWhite,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = "Locate Exact Position", tint = PureBlack, modifier = Modifier.size(20.dp))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isLocatingGps) {
+                                CircularProgressIndicator(color = PureWhite, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            } else {
+                                Icon(Icons.Rounded.MyLocation, contentDescription = "Locate Exact Position", tint = PureBlack, modifier = Modifier.size(19.dp))
+                            }
                         }
                     }
                 }
             }
+        }
 
-            // Expandable / Collapsible Bottom Sheet
-            AnimatedVisibility(
-                visible = !isMapEnlarged,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        // ============================================================
+        // 2. CRISP BOTTOM SHEET (Collapses cleanly when Map is Enlarged)
+        // ============================================================
+        AnimatedVisibility(
+            visible = !isMapEnlarged,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Surface(
+                color = PureWhite,
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
             ) {
-                Surface(
-                    color = PureWhite,
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(18.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                        .animateContentSize()
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = HairlineGrey)
+
                     val session = rideSession
                     if (session != null) {
                         ActiveRideBottomSheet(
@@ -707,6 +668,9 @@ fun MapDispatchScreen(
                             onCallDriver = {
                                 val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${session.driverPhone}"))
                                 context.startActivity(dial)
+                            },
+                            onShareSos = {
+                                shareSosTrip(context, session)
                             },
                             onStartHospitalLeg = {
                                 rideSession = session.copy(phase = TripPhase.EN_ROUTE_TO_HOSPITAL)
@@ -719,11 +683,9 @@ fun MapDispatchScreen(
                             }
                         )
                     } else {
-                        IdleBookingBottomSheet(
-                            isExpanded = isSheetExpanded,
-                            onToggleExpanded = { isSheetExpanded = !isSheetExpanded },
+                        CompactUberBookingSheet(
                             pickupAddress = pickupAddress,
-                            onPickupAddressChange = { pickupAddress = it },
+                            onEditPickupClick = { showPickupEditDialog = true },
                             selectedHospital = selectedHospital,
                             onOpenHospitalPicker = { showHospitalSheet = true },
                             selectedFleet = selectedFleet,
@@ -735,6 +697,7 @@ fun MapDispatchScreen(
                             onTogglePriorityBed = onTogglePriorityBed,
                             includeCriticalDoctor = includeCriticalDoctor,
                             onToggleCriticalDoctor = { includeCriticalDoctor = it },
+                            onOpenCareDetails = { showCareModal = true },
                             totalAmount = totalAmount,
                             onDispatchClick = {
                                 val inv = PostPayInvoice(
@@ -767,7 +730,6 @@ fun MapDispatchScreen(
                                     ambulanceStartCoord = startAmb
                                 )
                                 isPickOnMapMode = false
-                                isSheetExpanded = false
                             }
                         )
                     }
@@ -776,7 +738,115 @@ fun MapDispatchScreen(
         }
     }
 
-    // GPS Disabled Prompt Dialog
+    // Care Options Detailed Sheet Dialog (Clean, never crowds the map!)
+    if (showCareModal) {
+        AlertDialog(
+            onDismissRequest = { showCareModal = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Column {
+                    Text("Medical Care Add-Ons", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text("${activePlan.name} rates applied", color = DarkGrey, fontSize = 12.sp)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ClinicalRowItem(
+                        title = "Special On-Board Nurse",
+                        subtitle = "IV, vitals & stabilization en route.",
+                        priceLabel = if (nurseCost == 0) "FREE" else "+₹$nurseCost",
+                        checked = includeNurse,
+                        onToggle = { includeNurse = it }
+                    )
+                    ClinicalRowItem(
+                        title = "Priority Hospital Admission",
+                        subtitle = "Pre-reserved emergency bed, zero queue.",
+                        priceLabel = if (priorityBedCost == 0) "FREE" else "+₹$priorityBedCost",
+                        checked = includePriorityBed,
+                        onToggle = onTogglePriorityBed
+                    )
+                    ClinicalRowItem(
+                        title = "Critical Patient — Send Doctor",
+                        subtitle = "Doctor rides inside the ambulance.",
+                        priceLabel = if (criticalDocCost == 0) "FREE" else "+₹$criticalDocCost",
+                        checked = includeCriticalDoctor,
+                        onToggle = { includeCriticalDoctor = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showCareModal = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    // Edit Pickup Address Dialog
+    if (showPickupEditDialog) {
+        var tempPickup by remember { mutableStateOf(pickupAddress) }
+        AlertDialog(
+            onDismissRequest = { showPickupEditDialog = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Pickup Location", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = tempPickup,
+                        onValueChange = { tempPickup = it },
+                        placeholder = { Text("Street, landmark, or house number", color = MidGrey) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = FieldGrey,
+                            unfocusedContainerColor = FieldGrey,
+                            focusedBorderColor = PureBlack,
+                            unfocusedBorderColor = FieldGrey
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showPickupEditDialog = false
+                            isPickOnMapMode = true
+                        },
+                        border = BorderStroke(1.dp, PureBlack),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.PinDrop, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pin Exact Spot on Map", color = PureBlack, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (tempPickup.isNotBlank()) pickupAddress = tempPickup.trim()
+                        showPickupEditDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Save", color = PureWhite, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPickupEditDialog = false }) {
+                    Text("Cancel", color = PureBlack)
+                }
+            }
+        )
+    }
+
+    // GPS Disabled Prompt
     if (showGpsOffDialog) {
         AlertDialog(
             onDismissRequest = { showGpsOffDialog = false },
@@ -785,7 +855,7 @@ fun MapDispatchScreen(
             title = { Text("Turn On Location (GPS)", color = PureBlack, fontWeight = FontWeight.Black) },
             text = {
                 Text(
-                    "Your phone's GPS is turned off. Enable Location so RapidMed can trace your exact position automatically.",
+                    "Your phone's GPS is off. Enable Location so RapidMed can trace your exact position automatically.",
                     color = DarkGrey,
                     fontSize = 13.5.sp
                 )
@@ -860,11 +930,29 @@ fun MapDispatchScreen(
 }
 
 @Composable
-private fun IdleBookingBottomSheet(
-    isExpanded: Boolean,
-    onToggleExpanded: () -> Unit,
+private fun FloatingCircleMapBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDesc: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = PureWhite,
+        shape = CircleShape,
+        modifier = Modifier
+            .size(42.dp)
+            .shadow(6.dp, CircleShape)
+            .clickable { onClick() }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = contentDesc, tint = PureBlack, modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun CompactUberBookingSheet(
     pickupAddress: String,
-    onPickupAddressChange: (String) -> Unit,
+    onEditPickupClick: () -> Unit,
     selectedHospital: Hospital,
     onOpenHospitalPicker: () -> Unit,
     selectedFleet: AmbulanceTier,
@@ -876,6 +964,7 @@ private fun IdleBookingBottomSheet(
     onTogglePriorityBed: (Boolean) -> Unit,
     includeCriticalDoctor: Boolean,
     onToggleCriticalDoctor: (Boolean) -> Unit,
+    onOpenCareDetails: () -> Unit,
     totalAmount: Int,
     onDispatchClick: () -> Unit
 ) {
@@ -886,252 +975,259 @@ private fun IdleBookingBottomSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = if (isExpanded) 545.dp else 405.dp)
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .width(42.dp)
-                .height(4.dp)
-                .background(HairlineGrey, RoundedCornerShape(99.dp))
-                .clickable { onToggleExpanded() }
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        Column(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        // 1. Sleek Connected Uber-Style 2-Stop Route Card (Pickup -> Hospital)
+        Surface(
+            color = SoftGreyBg,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, HairlineGrey),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Pickup Display / Quick Field
-            Surface(
-                color = SoftGreyBg,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().clickable { onToggleExpanded() }
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Route Indicator Column (Circle -> Line -> Square)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(end = 12.dp)
                 ) {
                     Box(modifier = Modifier.size(8.dp).background(PureBlack, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = pickupAddress,
-                        color = PureBlack,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("Pickup", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Box(modifier = Modifier.width(1.5.dp).height(24.dp).background(MidGrey))
+                    Box(modifier = Modifier.size(8.dp).background(PureBlack, RoundedCornerShape(2.dp)))
                 }
-            }
 
-            // Large Rounded Hospital Search Field
-            Surface(
-                color = FieldGrey,
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenHospitalPicker() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = selectedHospital.name,
-                            color = PureBlack,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${selectedHospital.emergencyDoctors.size} Emergency Doctors Ready • ${selectedHospital.icuBedsFree} ICU Beds",
-                            color = DarkGrey,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Surface(color = PureWhite, shape = RoundedCornerShape(999.dp)) {
-                        Text(
-                            text = "Change",
-                            color = PureBlack,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            if (isExpanded) {
-                OutlinedTextField(
-                    value = pickupAddress,
-                    onValueChange = onPickupAddressChange,
-                    placeholder = { Text("Edit pickup street or landmark", color = MidGrey) },
-                    leadingIcon = { Icon(Icons.Rounded.EditLocationAlt, contentDescription = null, tint = PureBlack, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = FieldGrey,
-                        unfocusedContainerColor = FieldGrey,
-                        focusedBorderColor = PureBlack,
-                        unfocusedBorderColor = FieldGrey,
-                        focusedTextColor = PureBlack,
-                        unfocusedTextColor = PureBlack
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // All 3 Fleet Cards Side-by-Side
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                RapidMedRepository.fleet.forEach { unit ->
-                    val isSelected = unit.id == selectedFleet.id
-                    val unitPrice = (unit.baseFare * (100 - activePlan.baseFareDiscountPct) / 100.0).roundToInt()
-                    Surface(
-                        color = if (isSelected) PureBlack else SoftGreyBg,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, if (isSelected) PureBlack else HairlineGrey),
+                Column(modifier = Modifier.weight(1f)) {
+                    // Stop 1: Pickup
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .clickable { onSelectFleet(unit) }
+                            .fillMaxWidth()
+                            .clickable { onEditPickupClick() }
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${unit.etaMins}m",
-                                    color = if (isSelected) PureWhite.copy(alpha = 0.78f) else DarkGrey,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Icon(
-                                    Icons.Rounded.DirectionsCar,
-                                    contentDescription = null,
-                                    tint = if (isSelected) PureWhite else PureBlack,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = pickupAddress,
+                            color = Charcoal,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Edit", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    HorizontalDivider(color = HairlineGrey, modifier = Modifier.padding(vertical = 5.dp))
+
+                    // Stop 2: Destination Hospital
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenHospitalPicker() }
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = unit.title,
-                                color = if (isSelected) PureWhite else PureBlack,
-                                fontSize = 12.5.sp,
+                                text = selectedHospital.name,
+                                color = PureBlack,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "₹$unitPrice",
-                                color = if (isSelected) PureWhite else PureBlack,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Black
+                                text = "${selectedHospital.emergencyDoctors.size} Doctors On Duty • ${selectedHospital.icuBedsFree} ICU Beds",
+                                color = DarkGrey,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(color = PureWhite, shape = RoundedCornerShape(999.dp)) {
+                            Text(
+                                text = "Change",
+                                color = PureBlack,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
             }
+        }
 
-            if (!isExpanded) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // 2. Balanced 3-Column Ambulance Selector (Zero Clipping)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RapidMedRepository.fleet.forEach { unit ->
+                val isSelected = unit.id == selectedFleet.id
+                val unitPrice = (unit.baseFare * (100 - activePlan.baseFareDiscountPct) / 100.0).roundToInt()
+                Surface(
+                    color = if (isSelected) PureBlack else SoftGreyBg,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, if (isSelected) PureBlack else HairlineGrey),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectFleet(unit) }
                 ) {
-                    QuickTogglePill(
-                        label = if (nurseCost == 0) "Nurse Free" else "Nurse +₹$nurseCost",
-                        selected = includeNurse,
-                        onClick = { onToggleNurse(!includeNurse) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickTogglePill(
-                        label = if (priorityBedCost == 0) "Fast Bed Free" else "Fast Bed",
-                        selected = includePriorityBed,
-                        onClick = { onTogglePriorityBed(!includePriorityBed) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickTogglePill(
-                        label = if (includeCriticalDoctor) "Doctor ON" else "+ Doctor",
-                        selected = includeCriticalDoctor,
-                        onClick = {
-                            onToggleCriticalDoctor(!includeCriticalDoctor)
-                            onToggleExpanded()
-                        },
-                        modifier = Modifier.weight(0.92f)
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${unit.etaMins}m",
+                                color = if (isSelected) PureWhite.copy(alpha = 0.78f) else DarkGrey,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                Icons.Rounded.DirectionsCar,
+                                contentDescription = null,
+                                tint = if (isSelected) PureWhite else PureBlack,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Text(
+                            text = unit.title,
+                            color = if (isSelected) PureWhite else PureBlack,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "₹$unitPrice",
+                            color = if (isSelected) PureWhite else PureBlack,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                    }
                 }
-            } else {
-                Text("EXTRA MEDICAL CARE & DOCTOR ESCALATION", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                ClinicalRowItem(
-                    title = "Special On-Board Nurse",
-                    subtitle = "Certified nurse for IV, vitals & care inside ambulance.",
-                    priceLabel = if (nurseCost == 0) "FREE" else "+₹$nurseCost",
-                    checked = includeNurse,
-                    onToggle = onToggleNurse
-                )
-                ClinicalRowItem(
-                    title = "Priority Hospital Admission",
-                    subtitle = "Pre-reserved emergency bed with zero waiting queue.",
-                    priceLabel = if (priorityBedCost == 0) "FREE" else "+₹$priorityBedCost",
-                    checked = includePriorityBed,
-                    onToggle = onTogglePriorityBed
-                )
-                ClinicalRowItem(
-                    title = "Critical Patient — Send Doctor",
-                    subtitle = "Emergency Doctor rides inside ambulance immediately.",
-                    priceLabel = if (criticalDocCost == 0) "FREE" else "+₹$criticalDocCost",
-                    checked = includeCriticalDoctor,
-                    onToggle = onToggleCriticalDoctor
-                )
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-        HorizontalDivider(color = HairlineGrey)
-        Spacer(Modifier.height(10.dp))
-
+        // 3. Clean 2-Line Care Chips (Title + Price — NEVER truncates!) + Info trigger
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CareMiniChip(
+                title = "Nurse",
+                priceText = if (nurseCost == 0) "FREE" else "+₹$nurseCost",
+                selected = includeNurse,
+                onClick = { onToggleNurse(!includeNurse) },
+                modifier = Modifier.weight(1f)
+            )
+            CareMiniChip(
+                title = "Fast Bed",
+                priceText = if (priorityBedCost == 0) "FREE" else "+₹$priorityBedCost",
+                selected = includePriorityBed,
+                onClick = { onTogglePriorityBed(!includePriorityBed) },
+                modifier = Modifier.weight(1f)
+            )
+            CareMiniChip(
+                title = "Doctor",
+                priceText = if (criticalDocCost == 0) "FREE" else "+₹$criticalDocCost",
+                selected = includeCriticalDoctor,
+                onClick = { onToggleCriticalDoctor(!includeCriticalDoctor) },
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                color = FieldGrey,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .height(44.dp)
+                    .width(40.dp)
+                    .clickable { onOpenCareDetails() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Care Details", tint = PureBlack, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // 4. Clean Action Footer (₹0 Now + Dispatch Now)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "₹0 NOW • PAY WITHIN ${activePlan.settlementWindowHours}H",
+                    text = "₹0 NOW • PAY IN ${activePlan.settlementWindowHours}H",
                     color = MidGrey,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
-                Text("₹$totalAmount", color = PureBlack, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text("₹$totalAmount", color = PureBlack, fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 1)
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Button(
                 onClick = onDispatchClick,
                 colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
             ) {
-                Text("Dispatch Now", color = PureWhite, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Dispatch Now", color = PureWhite, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
+        }
+    }
+}
+
+@Composable
+private fun CareMiniChip(
+    title: String,
+    priceText: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = if (selected) PureBlack else SoftGreyBg,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (selected) PureBlack else HairlineGrey),
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = title,
+                color = if (selected) PureWhite else PureBlack,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                text = priceText,
+                color = if (selected) PureWhite.copy(alpha = 0.78f) else DarkGrey,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1143,27 +1239,20 @@ private fun ActiveRideBottomSheet(
     remainingMeters: Int,
     progress: Float,
     onCallDriver: () -> Unit,
+    onShareSos: () -> Unit,
     onStartHospitalLeg: () -> Unit,
     onCancelOrFinish: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .width(42.dp)
-                .height(4.dp)
-                .background(HairlineGrey, RoundedCornerShape(99.dp))
-        )
-
         when (session.phase) {
             TripPhase.SEARCHING -> {
-                Text("MATCHING NEAREST CREW", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("Connecting to ${session.invoice.ambulanceTitle}...", color = PureBlack, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                Text("MATCHING NEAREST CREW", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("Connecting to ${session.invoice.ambulanceTitle}...", color = PureBlack, fontSize = 19.sp, fontWeight = FontWeight.Black)
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(5.dp),
                     color = PureBlack,
@@ -1195,21 +1284,21 @@ private fun ActiveRideBottomSheet(
                                 "GOING TO HOSPITAL • $remainingMins MIN"
                             },
                             color = MidGrey,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                         Text(
                             text = session.invoice.vehiclePlate,
                             color = PureBlack,
-                            fontSize = 20.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Black
                         )
                     }
 
                     if (isPickupLeg) {
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("START PIN", color = MidGrey, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            Text("START PIN", color = MidGrey, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(2.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 session.boardingPin.forEach { digit ->
@@ -1217,9 +1306,9 @@ private fun ActiveRideBottomSheet(
                                         Text(
                                             text = digit.toString(),
                                             color = PureWhite,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Black,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -1247,18 +1336,18 @@ private fun ActiveRideBottomSheet(
 
                 Surface(color = SoftGreyBg, shape = RoundedCornerShape(16.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(40.dp).background(PureBlack, CircleShape),
+                            modifier = Modifier.size(38.dp).background(PureBlack, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Person, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = PureWhite, modifier = Modifier.size(19.dp))
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(session.driverName, color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(session.driverName, color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val extras = buildList {
                                 add(session.invoice.ambulanceTitle)
                                 if (session.invoice.includeNurse) add("Nurse")
@@ -1267,30 +1356,28 @@ private fun ActiveRideBottomSheet(
                             }.joinToString(" • ")
                             Text(extras, color = DarkGrey, fontSize = 11.5.sp, maxLines = 2)
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(color = PureWhite, shape = RoundedCornerShape(8.dp)) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Star, contentDescription = null, tint = PureBlack, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(3.dp))
-                                Text(session.driverRating, color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            color = PureWhite,
+                            shape = CircleShape,
+                            modifier = Modifier.size(36.dp).clickable { onShareSos() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share SOS", tint = PureBlack, modifier = Modifier.size(17.dp))
                             }
                         }
                     }
                 }
 
-                // Clear, non-truncated action buttons (Zero "ER" jargon)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = onCallDriver,
                         border = BorderStroke(1.dp, PureBlack),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier.weight(1f).height(46.dp)
                     ) {
                         Icon(Icons.Rounded.Phone, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Text("Call Crew", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
 
@@ -1299,7 +1386,7 @@ private fun ActiveRideBottomSheet(
                             onClick = onStartHospitalLeg,
                             colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1.35f).height(48.dp)
+                            modifier = Modifier.weight(1.35f).height(46.dp)
                         ) {
                             Text("Start Hospital Ride", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
@@ -1308,7 +1395,7 @@ private fun ActiveRideBottomSheet(
                             onClick = onCancelOrFinish,
                             colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1.35f).height(48.dp)
+                            modifier = Modifier.weight(1.35f).height(46.dp)
                         ) {
                             Text("Reached Hospital", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
@@ -1328,41 +1415,13 @@ private fun ActiveRideBottomSheet(
                     onClick = onCancelOrFinish,
                     colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text("Done", color = PureWhite, fontWeight = FontWeight.Bold)
                 }
             }
 
             else -> Unit
-        }
-    }
-}
-
-@Composable
-private fun QuickTogglePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = if (selected) PureBlack else FieldGrey,
-        shape = RoundedCornerShape(999.dp),
-        modifier = modifier.clickable { onClick() }
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
-        ) {
-            Text(
-                text = label,
-                color = if (selected) PureWhite else Charcoal,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -1382,16 +1441,16 @@ private fun ClinicalRowItem(
         modifier = Modifier.fillMaxWidth().clickable { onToggle(!checked) }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                Text(subtitle, color = DarkGrey, fontSize = 11.5.sp)
+                Text(title, color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = DarkGrey, fontSize = 11.sp)
             }
-            Spacer(Modifier.width(10.dp))
-            Text(priceLabel, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.width(8.dp))
+            Text(priceLabel, color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Black)
+            Spacer(Modifier.width(6.dp))
             Switch(
                 checked = checked,
                 onCheckedChange = onToggle,
@@ -1404,6 +1463,17 @@ private fun ClinicalRowItem(
             )
         }
     }
+}
+
+private fun shareSosTrip(context: Context, session: ActiveRideSession) {
+    val msg = "SOS RapidMed Alert: Ambulance ${session.invoice.vehiclePlate} (${session.invoice.ambulanceTitle}) " +
+        "is dispatched from ${session.invoice.pickup} to ${session.invoice.hospitalName}. " +
+        "Track hospital location: https://maps.google.com/?q=${session.hospitalCoord.lat},${session.hospitalCoord.lon}"
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, msg)
+    }
+    context.startActivity(Intent.createChooser(sendIntent, "Share Live SOS Details"))
 }
 
 private fun formatDistance(meters: Int): String {

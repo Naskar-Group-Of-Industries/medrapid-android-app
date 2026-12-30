@@ -38,10 +38,6 @@ object LocationHelper {
         }
     }
 
-    /**
-     * Fetches a fresh high-accuracy GPS fix using Google Play Services FusedLocationProviderClient,
-     * falling back to active single update and LocationManager if needed.
-     */
     @SuppressLint("MissingPermission")
     fun requestExactLocation(
         context: Context,
@@ -121,17 +117,13 @@ object LocationHelper {
             if (best != null) {
                 onFix(ExactGpsFix(LatLngPoint(best.latitude, best.longitude), best.accuracy))
             } else {
-                onError("Unable to lock GPS signal. Step near a window or tap 'Pick on Map'.")
+                onError("Unable to lock GPS signal. Step near a window or tap 'Pin'.")
             }
         } catch (_: Exception) {
-            onError("Unable to read GPS. Tap 'Pick on Map' to pin your exact street.")
+            onError("Unable to read GPS. Tap 'Pin' to mark your exact street.")
         }
     }
 
-    /**
-     * Starts continuous high-accuracy location tracking while the map is open.
-     * Returns a stop function to cleanly unregister when leaving the screen.
-     */
     @SuppressLint("MissingPermission")
     fun startLiveTracking(
         context: Context,
@@ -162,9 +154,6 @@ object LocationHelper {
         }
     }
 
-    /**
-     * Reverse geocodes coordinates into a human-readable street / neighborhood address.
-     */
     suspend fun reverseGeocodeAddress(context: Context, point: LatLngPoint): String =
         withContext(Dispatchers.IO) {
             try {
@@ -199,7 +188,7 @@ object LocationHelper {
                     requestMethod = "GET"
                     connectTimeout = 4000
                     readTimeout = 4000
-                    setRequestProperty("User-Agent", "RapidMedApp/5.0 (${SupportConfig.SUPPORT_EMAIL})")
+                    setRequestProperty("User-Agent", "RapidMedApp/6.0 (${SupportConfig.SUPPORT_EMAIL})")
                 }
                 if (conn.responseCode == 200) {
                     val body = conn.inputStream.bufferedReader().use { it.readText() }

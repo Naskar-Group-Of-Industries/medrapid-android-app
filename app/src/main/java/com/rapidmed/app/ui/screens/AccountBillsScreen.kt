@@ -31,6 +31,8 @@ import com.rapidmed.app.ui.theme.*
 @Composable
 fun AccountBillsScreen(
     user: VerifiedUser,
+    medicalId: EmergencyMedicalId,
+    onSaveMedicalId: (EmergencyMedicalId) -> Unit,
     activePlan: MembershipPlan,
     invoices: List<PostPayInvoice>,
     onPayInvoice: (String) -> Unit
@@ -38,6 +40,7 @@ fun AccountBillsScreen(
     val context = LocalContext.current
     val pendingTotal = invoices.filter { !it.isPaid }.sumOf { it.totalAmount }
     var copiedEmail by remember { mutableStateOf(false) }
+    var showEditMedIdDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -48,10 +51,11 @@ fun AccountBillsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("ACCOUNT, BILLS & SUPPORT", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("ACCOUNT, MEDICAL ID & BILLS", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(user.fullName, color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
         }
 
+        // Verified Account Card
         item {
             Surface(
                 color = PureWhite,
@@ -75,13 +79,51 @@ fun AccountBillsScreen(
 
                     HorizontalDivider(color = HairlineGrey)
 
-                    InfoLine("Membership", activePlan.name)
+                    InfoLine("Active Plan", activePlan.name)
                     InfoLine("UPI AutoPay Safety Backup", if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked")
                     InfoLine("24-Hour Post-Pay Terms", "Digitally Signed")
                 }
             }
         }
 
+        // Free Plan Perk: Digital Emergency Medical ID Card
+        item {
+            Surface(
+                color = PureWhite,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, HairlineGrey)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Badge, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Emergency Medical ID", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { showEditMedIdDialog = true }) {
+                            Text("Edit", color = PureBlack, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    }
+
+                    InfoLine("Blood Group", medicalId.bloodGroup)
+                    InfoLine("Allergies / Conditions", medicalId.allergies)
+                    InfoLine(
+                        "SOS Family Contact",
+                        if (medicalId.emergencyContactPhone.isNotBlank()) {
+                            "${medicalId.emergencyContactName} (${medicalId.emergencyContactPhone})"
+                        } else {
+                            medicalId.emergencyContactName
+                        }
+                    )
+                }
+            }
+        }
+
+        // Pending Balance
         item {
             Surface(color = PureBlack, shape = RoundedCornerShape(20.dp)) {
                 Row(
@@ -103,6 +145,7 @@ fun AccountBillsScreen(
             }
         }
 
+        // Invoices
         item {
             Text("EMERGENCY DISPATCH INVOICES", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
@@ -179,6 +222,7 @@ fun AccountBillsScreen(
             }
         }
 
+        // Contact Support
         item {
             Text("CONTACT SUPPORT", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
@@ -275,6 +319,7 @@ fun AccountBillsScreen(
             }
         }
 
+        // Security Notice
         item {
             Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp)) {
                 Row(
@@ -296,13 +341,92 @@ fun AccountBillsScreen(
             }
         }
     }
+
+    if (showEditMedIdDialog) {
+        var blood by remember { mutableStateOf(if (medicalId.bloodGroup == "Not Set") "" else medicalId.bloodGroup) }
+        var allergies by remember { mutableStateOf(if (medicalId.allergies == "None listed") "" else medicalId.allergies) }
+        var contactName by remember { mutableStateOf(if (medicalId.emergencyContactName == "Add Family Contact") "" else medicalId.emergencyContactName) }
+        var contactPhone by remember { mutableStateOf(medicalId.emergencyContactPhone) }
+
+        AlertDialog(
+            onDismissRequest = { showEditMedIdDialog = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Edit Emergency Medical ID", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = blood,
+                        onValueChange = { blood = it },
+                        label = { Text("Blood Group (e.g. O+, B+)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = allergies,
+                        onValueChange = { allergies = it },
+                        label = { Text("Allergies / Conditions") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = contactName,
+                        onValueChange = { contactName = it },
+                        label = { Text("SOS Family Contact Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = contactPhone,
+                        onValueChange = { contactPhone = it },
+                        label = { Text("SOS Contact Phone") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveMedicalId(
+                            EmergencyMedicalId(
+                                bloodGroup = blood.trim().ifBlank { "Not Set" },
+                                allergies = allergies.trim().ifBlank { "None listed" },
+                                emergencyContactName = contactName.trim().ifBlank { "Add Family Contact" },
+                                emergencyContactPhone = contactPhone.trim()
+                            )
+                        )
+                        showEditMedIdDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Save Medical ID", color = PureWhite, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditMedIdDialog = false }) {
+                    Text("Cancel", color = PureBlack)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun InfoLine(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(label, color = DarkGrey, fontSize = 12.5.sp)
-        Text(value, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(10.dp))
+        Text(value, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

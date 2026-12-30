@@ -20,7 +20,7 @@ object RoutingEngine {
                     requestMethod = "GET"
                     connectTimeout = 5000
                     readTimeout = 5000
-                    setRequestProperty("User-Agent", "RapidMedApp/5.0 (${SupportConfig.SUPPORT_EMAIL})")
+                    setRequestProperty("User-Agent", "RapidMedApp/6.0 (${SupportConfig.SUPPORT_EMAIL})")
                 }
 
                 if (conn.responseCode == 200) {

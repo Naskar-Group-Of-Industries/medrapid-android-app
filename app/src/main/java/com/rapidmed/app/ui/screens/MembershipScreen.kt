@@ -35,15 +35,16 @@ fun MembershipScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("RAPIDMED PASS", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("6 Membership Plans", color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
+                Text("Free & Membership Plans", color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
                 Text(
-                    "Starting at ₹500/month. Unlock free on-board nurses, priority hospital beds, and doctor-in-ambulance dispatch.",
+                    "Start free forever, or upgrade from ₹500/month to unlock free on-board nurses, priority hospital beds, and doctor dispatch.",
                     color = DarkGrey,
                     fontSize = 13.sp
                 )
             }
         }
 
+        // Active Plan Summary Banner
         item {
             Surface(color = PureBlack, shape = RoundedCornerShape(18.dp)) {
                 Row(
@@ -52,27 +53,27 @@ fun MembershipScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("ACTIVE PLAN", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("CURRENTLY ACTIVE", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(activePlan.name, color = PureWhite, fontSize = 18.sp, fontWeight = FontWeight.Black)
                     }
-                    if (activePlan.id != RapidMedRepository.regularPlan.id) {
-                        OutlinedButton(
-                            onClick = { onSelectPlan(RapidMedRepository.regularPlan) },
-                            border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.4f)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Use Regular", color = PureWhite, fontSize = 11.5.sp, maxLines = 1)
-                        }
-                    } else {
-                        Text("Pay-Per-Use", color = PureWhite.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Surface(color = Charcoal, shape = RoundedCornerShape(10.dp)) {
+                        Text(
+                            text = if (activePlan.monthlyPrice == 0) "₹0 / mo" else "₹${activePlan.monthlyPrice} / mo",
+                            color = PureWhite,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
         }
 
-        items(RapidMedRepository.memberships) { plan ->
+        // All 7 Plans: Rapid Free (₹0) + 6 Paid Plans (₹500 -> ₹9,999)
+        items(RapidMedRepository.allPlans) { plan ->
             val isSelected = plan.id == activePlan.id
             val isBlackTier = plan.id == "black_9999"
+            val isFreeTier = plan.monthlyPrice == 0
 
             val cardBg = if (isBlackTier) PureBlack else PureWhite
             val titleColor = if (isBlackTier) PureWhite else PureBlack
@@ -95,12 +96,12 @@ fun MembershipScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             if (plan.badge != null) {
                                 Surface(
-                                    color = if (isBlackTier) PureWhite else FieldGrey,
+                                    color = if (isBlackTier) PureWhite else if (isFreeTier) PureBlack else FieldGrey,
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Text(
                                         text = plan.badge,
-                                        color = PureBlack,
+                                        color = if (isFreeTier) PureWhite else PureBlack,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Black,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
@@ -113,8 +114,13 @@ fun MembershipScreen(
                         }
 
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("₹${plan.monthlyPrice}", color = titleColor, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                            Text("/ month", color = mutedColor, fontSize = 11.sp)
+                            Text(
+                                text = if (isFreeTier) "₹0" else "₹${plan.monthlyPrice}",
+                                color = titleColor,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(if (isFreeTier) "forever" else "/ month", color = mutedColor, fontSize = 11.sp)
                         }
                     }
 
@@ -137,15 +143,22 @@ fun MembershipScreen(
 
                     Button(
                         onClick = { onSelectPlan(plan) },
+                        enabled = !isSelected,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isBlackTier) PureWhite else PureBlack
+                            containerColor = if (isBlackTier) PureWhite else PureBlack,
+                            disabledContainerColor = if (isBlackTier) Charcoal else FieldGrey
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {
                         Text(
-                            text = if (isSelected) "Active Plan" else "Activate ${plan.name}",
-                            color = if (isBlackTier) PureBlack else PureWhite,
+                            text = if (isSelected) "Current Plan" else if (isFreeTier) "Switch to Rapid Free" else "Activate ${plan.name}",
+                            color = when {
+                                isSelected && isBlackTier -> PureWhite
+                                isSelected -> DarkGrey
+                                isBlackTier -> PureBlack
+                                else -> PureWhite
+                            },
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp
                         )

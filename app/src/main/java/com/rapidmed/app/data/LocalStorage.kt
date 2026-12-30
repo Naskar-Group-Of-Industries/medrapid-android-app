@@ -9,6 +9,7 @@ object LocalStorage {
     private const val KEY_USER = "verified_user"
     private const val KEY_PLAN_ID = "active_plan_id"
     private const val KEY_INVOICES = "postpay_invoices"
+    private const val KEY_MED_ID = "emergency_medical_id"
 
     fun saveUser(context: Context, user: VerifiedUser) {
         val json = JSONObject().apply {
@@ -41,6 +42,35 @@ object LocalStorage {
         }
     }
 
+    fun saveMedicalId(context: Context, medId: EmergencyMedicalId) {
+        val json = JSONObject().apply {
+            put("bloodGroup", medId.bloodGroup)
+            put("allergies", medId.allergies)
+            put("emergencyContactName", medId.emergencyContactName)
+            put("emergencyContactPhone", medId.emergencyContactPhone)
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MED_ID, json.toString())
+            .apply()
+    }
+
+    fun loadMedicalId(context: Context): EmergencyMedicalId {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_MED_ID, null) ?: return EmergencyMedicalId()
+        return try {
+            val json = JSONObject(raw)
+            EmergencyMedicalId(
+                bloodGroup = json.optString("bloodGroup", "Not Set"),
+                allergies = json.optString("allergies", "None listed"),
+                emergencyContactName = json.optString("emergencyContactName", "Add Family Contact"),
+                emergencyContactPhone = json.optString("emergencyContactPhone", "")
+            )
+        } catch (_: Exception) {
+            EmergencyMedicalId()
+        }
+    }
+
     fun savePlanId(context: Context, planId: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -50,9 +80,9 @@ object LocalStorage {
 
     fun loadPlan(context: Context): MembershipPlan {
         val planId = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PLAN_ID, null) ?: return RapidMedRepository.regularPlan
-        return RapidMedRepository.memberships.find { it.id == planId }
-            ?: RapidMedRepository.regularPlan
+            .getString(KEY_PLAN_ID, null) ?: return RapidMedRepository.freePlan
+        return RapidMedRepository.allPlans.find { it.id == planId }
+            ?: RapidMedRepository.freePlan
     }
 
     fun saveInvoices(context: Context, invoices: List<PostPayInvoice>) {
@@ -101,7 +131,7 @@ object LocalStorage {
                         includeNurse = obj.optBoolean("includeNurse", false),
                         includePriorityBed = obj.optBoolean("includePriorityBed", obj.optBoolean("includeEmergencyAppt", false)),
                         includeCriticalDoctor = obj.optBoolean("includeCriticalDoctor", false),
-                        planName = obj.optString("planName", "Pay-Per-Use"),
+                        planName = obj.optString("planName", "Rapid Free"),
                         totalAmount = obj.getInt("totalAmount"),
                         dueWindowHours = obj.optInt("dueWindowHours", 24),
                         isPaid = obj.optBoolean("isPaid", false)

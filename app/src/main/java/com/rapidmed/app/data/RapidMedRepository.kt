@@ -13,26 +13,29 @@ object ApiConfig {
 
 object RapidMedRepository {
 
-    val regularPlan = MembershipPlan(
-        id = "regular",
-        name = "Pay-Per-Use",
+    // Free Plan (₹0/month — Forever Free)
+    val freePlan = MembershipPlan(
+        id = "free_0",
+        name = "Rapid Free",
         monthlyPrice = 0,
-        coverageLabel = "Standard Account",
-        badge = null,
+        coverageLabel = "1 Member • Forever Free",
+        badge = "FREE FOREVER",
         baseFareDiscountPct = 0,
         nursePrice = 699,
         priorityBedPrice = 999,
         criticalDoctorPrice = 2499,
         settlementWindowHours = 24,
         perks = listOf(
-            "Zero upfront emergency dispatch (24h post-pay)",
-            "Special On-Board Nurse: ₹699 per trip",
-            "Priority Emergency Admission: ₹999",
-            "Critical Doctor-in-Ambulance: ₹2,499"
+            "Zero platform or booking fee on ambulance dispatch",
+            "₹0 upfront emergency dispatch (24-hour post-pay)",
+            "Live hospital ICU beds & emergency doctors directory",
+            "Digital Emergency Medical ID + 1-tap SOS family sharing",
+            "Pay-per-use Nurse (₹699), Priority Bed (₹999) & Doctor (₹2,499)"
         )
     )
 
-    val memberships = listOf(
+    // 6 Paid Memberships starting from ₹500/month
+    val paidMemberships = listOf(
         MembershipPlan(
             id = "basic_500",
             name = "Rapid Basic",
@@ -45,10 +48,10 @@ object RapidMedRepository {
             criticalDoctorPrice = 1799,
             settlementWindowHours = 24,
             perks = listOf(
-                "Special On-Board Nurse: FREE (₹0)",
-                "25% off Priority Emergency Admission (₹749)",
+                "Special On-Board Nurse: FREE (₹0 — saves ₹699/trip)",
+                "25% off Priority Hospital Admission (₹749)",
                 "Priority Doctor-in-Ambulance at ₹1,799",
-                "24-hour zero-upfront emergency settlement"
+                "All Rapid Free benefits + priority dispatch queue"
             )
         ),
         MembershipPlan(
@@ -65,7 +68,7 @@ object RapidMedRepository {
             perks = listOf(
                 "5% off all ambulance base fares",
                 "Unlimited FREE On-Board Nurse (₹0)",
-                "50% off Priority Emergency Admission (₹499)",
+                "50% off Priority Hospital Admission (₹499)",
                 "Priority Doctor-in-Ambulance at ₹1,299"
             )
         ),
@@ -100,7 +103,7 @@ object RapidMedRepository {
             settlementWindowHours = 36,
             perks = listOf(
                 "15% off Cardiac ICU & Trauma fleet",
-                "Unlimited FREE Nurse & FREE Priority Emergency Bed",
+                "Unlimited FREE Nurse & FREE Priority Hospital Bed",
                 "Uncontrollable Patient Doctor Dispatch at ₹499",
                 "Extended 36-hour post-emergency settlement"
             )
@@ -142,6 +145,8 @@ object RapidMedRepository {
             )
         )
     )
+
+    val allPlans: List<MembershipPlan> = listOf(freePlan) + paidMemberships
 
     val fleet = listOf(
         AmbulanceTier(

@@ -76,6 +76,13 @@ data class VerifiedUser(
     val upiMandateLinked: Boolean = false
 )
 
+data class EmergencyMedicalId(
+    val bloodGroup: String = "Not Set",
+    val allergies: String = "None listed",
+    val emergencyContactName: String = "Add Family Contact",
+    val emergencyContactPhone: String = ""
+)
+
 enum class TripPhase {
     IDLE,
     SEARCHING,

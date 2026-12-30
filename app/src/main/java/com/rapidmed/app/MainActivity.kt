@@ -58,6 +58,7 @@ fun RapidMedAppRoot() {
     var selectedCity by remember { mutableStateOf(RapidMedRepository.cities.first()) }
     var selectedHospital by remember(selectedCity.name) { mutableStateOf(selectedCity.hospitals.first()) }
     var activePlan by remember { mutableStateOf(LocalStorage.loadPlan(context)) }
+    var medicalId by remember { mutableStateOf(LocalStorage.loadMedicalId(context)) }
     var includePriorityBed by remember { mutableStateOf(false) }
     var showCityPicker by remember { mutableStateOf(false) }
     var invoices by remember { mutableStateOf(LocalStorage.loadInvoices(context)) }
@@ -159,6 +160,11 @@ fun RapidMedAppRoot() {
                 )
                 3 -> AccountBillsScreen(
                     user = verifiedUser!!,
+                    medicalId = medicalId,
+                    onSaveMedicalId = { updatedId ->
+                        medicalId = updatedId
+                        LocalStorage.saveMedicalId(context, updatedId)
+                    },
                     activePlan = activePlan,
                     invoices = invoices,
                     onPayInvoice = { invId ->
