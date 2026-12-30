@@ -483,10 +483,8 @@ fun MapDispatchScreen(
             }
 
             // RIGHT-SIDE ZOOM CONTROLS (Visible when Map is Enlarged)
-            AnimatedVisibility(
+            FadeVisibilityOverlay(
                 visible = isMapEnlarged,
-                enter = fadeIn(),
-                exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 14.dp)
@@ -926,6 +924,23 @@ fun MapDispatchScreen(
                 }
             }
         )
+    }
+}
+
+
+@Composable
+private fun FadeVisibilityOverlay(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        content()
     }
 }
 
