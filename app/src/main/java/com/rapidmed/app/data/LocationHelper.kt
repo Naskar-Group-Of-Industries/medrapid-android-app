@@ -61,7 +61,6 @@ object LocationHelper {
                 if (loc != null) {
                     onFix(ExactGpsFix(LatLngPoint(loc.latitude, loc.longitude), loc.accuracy))
                 } else {
-                    // Request one fresh live update when cache is cold
                     requestSingleLiveUpdate(context, onFix, onError)
                 }
             }
@@ -153,9 +152,13 @@ object LocationHelper {
 
         return try {
             fusedClient.requestLocationUpdates(req, callback, Looper.getMainLooper())
-            { fusedClient.removeLocationUpdates(callback) }
+            val stopUpdates: () -> Unit = {
+                fusedClient.removeLocationUpdates(callback)
+            }
+            stopUpdates
         } catch (_: Exception) {
-            {}
+            val noOp: () -> Unit = {}
+            noOp
         }
     }
 
@@ -164,7 +167,6 @@ object LocationHelper {
      */
     suspend fun reverseGeocodeAddress(context: Context, point: LatLngPoint): String =
         withContext(Dispatchers.IO) {
-            // 1. Try built-in Android Geocoder first (fast & native)
             try {
                 if (Geocoder.isPresent()) {
                     val geocoder = Geocoder(context, Locale.getDefault())
@@ -191,7 +193,6 @@ object LocationHelper {
                 // Fall through to Nominatim
             }
 
-            // 2. Fallback to free OpenStreetMap Nominatim
             try {
                 val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${point.lat}&lon=${point.lon}"
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
