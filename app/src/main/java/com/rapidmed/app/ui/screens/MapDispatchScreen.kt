@@ -1484,6 +1484,13 @@ private fun ActiveRideBottomSheet(
                     }
                 }
 
+                Text(
+                    text = "Settle within ${session.invoice.dueWindowHours}h to avoid ₹350/15-min overdue surcharge & formal legal recovery (10x–50x).",
+                    color = DarkGrey,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = onDownloadPdfBill,

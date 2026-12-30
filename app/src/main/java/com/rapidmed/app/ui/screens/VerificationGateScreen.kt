@@ -194,9 +194,10 @@ fun VerificationGateScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     PolicyParagraph("1. Zero-Upfront Emergency Dispatch", "RapidMed dispatches ambulances, on-board nurses, priority hospital admission beds, and emergency doctors with ₹0 payment collected during an active medical emergency.")
-                    PolicyParagraph("2. Mandatory 24-Hour Settlement", "By accepting these terms, you legally undertake to settle the full dispatch invoice within 24 hours (or within your active RapidMed Pass window) via UPI, card, or partner hospital desk billing.")
-                    PolicyParagraph("3. Verified Identity & Anti-Default Protection", "Your OTP-verified mobile number and device remain bound to this account. If an invoice remains unpaid beyond 24 hours, pre-authorized UPI AutoPay backup (if enabled) may settle the balance automatically.")
-                    PolicyParagraph("4. No Self-Deletion of Accounts", "Self-service account deletion is disabled inside the app to prevent abandonment of unpaid emergency invoices. Account closure requests are processed only after all pending dues are cleared by writing to ${SupportConfig.SUPPORT_EMAIL}.")
+                    PolicyParagraph("2. Mandatory 24-Hour Settlement Window", "By accepting these terms, you legally undertake to settle the total billed invoice within 24 hours (or within your active RapidMed Pass settlement window) via UPI, card, or partner hospital desk billing.")
+                    PolicyParagraph("3. Overdue Surcharge (₹350 Every 15 Minutes)", "If an emergency invoice remains unpaid after the 24-hour (or applicable plan) due window expires, an automatic overdue surcharge of ₹350 will be charged for every 15-minute interval (or part thereof) of delay until the entire balance is paid in full.")
+                    PolicyParagraph("4. Formal Legal Complaint & Civil Recovery (10x–50x Damages)", "In the event of non-payment, willful default, or payment evasion, the Company reserves the right to file a formal legal complaint with the appropriate legal, regulatory, and recovery authorities and initiate civil litigation seeking recovery of all dues, legal costs, and exemplary/liquidated damages ranging from 10x to 50x of the unpaid invoice amount, determined at the sole discretion of the Company.")
+                    PolicyParagraph("5. Verified Identity & No Self-Deletion", "Your OTP-verified mobile number and device remain permanently bound to this account. Pre-authorized UPI AutoPay backup (if enabled) may auto-settle overdue balances. Self-deletion is disabled; account closure requires full clearance of dues via ${SupportConfig.SUPPORT_EMAIL}.")
                 }
             },
             confirmButton = {
@@ -660,7 +661,13 @@ private fun TermsCommitmentStep(
                 CommitmentPoint(
                     icon = Icons.Rounded.Schedule,
                     title = "Mandatory 24-Hour Settlement",
-                    body = "Settle your ambulance, nurse, priority bed, or doctor dispatch bill within 24 hours of completion."
+                    body = "Settle your emergency dispatch bill within 24 hours. Past the due window, an overdue surcharge of ₹350 applies every 15 minutes until paid in full."
+                )
+                HorizontalDivider(color = HairlineGrey)
+                CommitmentPoint(
+                    icon = Icons.Rounded.Gavel,
+                    title = "Formal Legal Complaint & 10x–50x Recovery",
+                    body = "In case of non-payment or default, the Company will file a formal legal complaint and may initiate civil recovery proceedings claiming 10x to 50x of the unpaid amount, at the sole discretion of the Company."
                 )
                 HorizontalDivider(color = HairlineGrey)
                 CommitmentPoint(
@@ -729,7 +736,7 @@ private fun TermsCommitmentStep(
                     Text("Signed by $userName ($phone)", color = PureBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "I accept the RapidMed 24-Hour Post-Pay Agreement, confirm my mobile number is genuine, and understand self-deletion is disabled.",
+                        text = "I accept the RapidMed 24-Hour Post-Pay Agreement, including the ₹350 per 15-minute overdue surcharge, formal legal complaint & 10x–50x recovery terms for default, and non-deletable verified account policy.",
                         color = DarkGrey,
                         fontSize = 12.sp,
                         lineHeight = 17.sp

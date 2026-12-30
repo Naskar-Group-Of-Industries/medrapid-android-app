@@ -227,21 +227,34 @@ object InvoicePdfGenerator {
             )
             c.drawText("Rs. ${invoice.totalAmount}", 535f, y + 42f, totalBigRight)
 
-            // 5. Legal & Support Footer
-            val footerY = 748f
+            // 5. Legal, Late Surcharge & Recovery Enforcement Footer
+            val footerY = 716f
+            val legalSmall = Paint(mutedPaint).apply { textSize = 9.5f }
             c.drawLine(42f, footerY, 553f, footerY, linePaint)
-            c.drawText("RapidMed 24-Hour Post-Pay & Account Terms", 42f, footerY + 20f, headingPaint.apply { textSize = 11f })
+            c.drawText("RapidMed Settlement, Overdue Surcharge & Legal Enforcement Terms", 42f, footerY + 18f, headingPaint.apply { textSize = 10.5f })
             c.drawText(
-                "This digitally generated invoice is linked to verified mobile ${user.phoneNumber}. Unpaid emergency",
+                "1. Verified Binding: Digitally issued to OTP-verified mobile ${user.phoneNumber}. Must be settled within ${invoice.dueWindowHours} hours.",
                 42f,
-                footerY + 36f,
-                mutedPaint
+                footerY + 34f,
+                legalSmall
             )
             c.drawText(
-                "balances must be cleared within ${invoice.dueWindowHours} hours per signed Terms. Support: ${SupportConfig.SUPPORT_EMAIL}",
+                "2. Overdue Surcharge: Unpaid balances past the ${invoice.dueWindowHours}-hour due window incur Rs. 350 for every 15-minute delay until paid in full.",
                 42f,
-                footerY + 50f,
-                mutedPaint
+                footerY + 48f,
+                legalSmall
+            )
+            c.drawText(
+                "3. Legal Complaint & Litigation: Non-payment or default may lead to a formal legal complaint and civil recovery proceedings",
+                42f,
+                footerY + 62f,
+                legalSmall
+            )
+            c.drawText(
+                "   claiming 10x to 50x of the unpaid sum in damages, at the sole discretion of the Company. Support: ${SupportConfig.SUPPORT_EMAIL}",
+                42f,
+                footerY + 76f,
+                legalSmall
             )
 
             doc.finishPage(page)

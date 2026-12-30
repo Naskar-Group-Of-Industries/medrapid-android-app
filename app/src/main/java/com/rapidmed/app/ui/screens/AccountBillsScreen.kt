@@ -214,6 +214,19 @@ fun AccountBillsScreen(
                             )
                         }
 
+                        if (!inv.isPaid) {
+                            Surface(color = SoftGreyBg, shape = RoundedCornerShape(10.dp)) {
+                                Text(
+                                    text = "Overdue surcharge: +₹350 every 15 mins after ${inv.dueWindowHours}h • Non-payment triggers formal legal complaint & 10x–50x recovery claim.",
+                                    color = Charcoal,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 14.5.sp,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -367,10 +380,10 @@ fun AccountBillsScreen(
                 ) {
                     Icon(Icons.Rounded.Lock, contentDescription = null, tint = Charcoal, modifier = Modifier.size(18.dp).padding(top = 2.dp))
                     Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("Account Protection Policy", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Account Protection, Late Surcharge & Legal Enforcement", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Self-deletion is disabled to protect 24-hour emergency post-pay settlements. To request account closure after settling all dues, contact ${SupportConfig.SUPPORT_EMAIL}.",
+                            "All emergency invoices must be settled within the applicable due window (24h standard). Overdue balances automatically incur a ₹350 surcharge for every 15-minute delay past expiry. In the event of non-payment or default, the Company reserves the right to file a formal legal complaint and pursue civil recovery proceedings claiming 10x to 50x of the unpaid sum, at the sole discretion of the Company. Self-deletion is disabled until all dues are cleared via ${SupportConfig.SUPPORT_EMAIL}.",
                             color = DarkGrey,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp

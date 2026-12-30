@@ -12,8 +12,8 @@ android {
         applicationId = "com.rapidmed.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "8.0.0"
+        versionCode = 9
+        versionName = "9.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
