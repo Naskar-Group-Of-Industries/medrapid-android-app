@@ -1,5 +1,11 @@
 package com.rapidmed.app.data
 
+object SupportConfig {
+    const val SUPPORT_EMAIL = "shahalamlaskar.official@gmail.com"
+    const val EMERGENCY_DISPATCH_PHONE = "+91108"
+    const val SUPPORT_HOURS = "24/7 Emergency & Billing Desk"
+}
+
 object ApiConfig {
     const val USE_LIVE_BACKEND = false
     const val BASE_URL = "https://api.rapidmed.in/v1/"
@@ -26,7 +32,6 @@ object RapidMedRepository {
         )
     )
 
-    // 6 Paid Memberships — Lowest starts at ₹500/month
     val memberships = listOf(
         MembershipPlan(
             id = "basic_500",
@@ -141,7 +146,7 @@ object RapidMedRepository {
     val fleet = listOf(
         AmbulanceTier(
             id = "bls",
-            title = "Rapid Go (BLS)",
+            title = "Rapid Go",
             specs = "Oxygen • Stretcher • Paramedic",
             etaMins = 4,
             baseFare = 799,
@@ -158,7 +163,7 @@ object RapidMedRepository {
         AmbulanceTier(
             id = "trauma",
             title = "Trauma Pro",
-            specs = "Full Resuscitation • Doctor Bay",
+            specs = "Resuscitation • Doctor Bay",
             etaMins = 6,
             baseFare = 2299,
             platePrefix = "TRM"
@@ -169,7 +174,13 @@ object RapidMedRepository {
         CityNetwork(
             name = "Silchar",
             samplePickup = "Rangirkhari Point, Hospital Road",
+            defaultPickupCoord = LatLngPoint(24.8165, 92.7982),
             readyUnits = 9,
+            nearbyUnitOffsets = listOf(
+                LatLngPoint(24.8235, 92.7920),
+                LatLngPoint(24.8110, 92.7895),
+                LatLngPoint(24.8205, 92.8055)
+            ),
             hospitals = listOf(
                 Hospital(
                     id = "smch",
@@ -178,6 +189,7 @@ object RapidMedRepository {
                     distanceKm = 4.8,
                     icuBedsFree = 12,
                     erWaitMins = 3,
+                    location = LatLngPoint(24.7758, 92.7945),
                     erDoctors = listOf(
                         ErDoctor("Dr. A. Debnath", "Emergency Trauma MD"),
                         ErDoctor("Dr. R. Choudhury", "Critical Care Physician"),
@@ -191,6 +203,7 @@ object RapidMedRepository {
                     distanceKm = 2.3,
                     icuBedsFree = 7,
                     erWaitMins = 2,
+                    location = LatLngPoint(24.8055, 92.8012),
                     erDoctors = listOf(
                         ErDoctor("Dr. P. Bhattacharjee", "Emergency Medicine"),
                         ErDoctor("Dr. M. Das", "Cardiologist (ER Bay)")
@@ -203,6 +216,7 @@ object RapidMedRepository {
                     distanceKm = 1.9,
                     icuBedsFree = 5,
                     erWaitMins = 2,
+                    location = LatLngPoint(24.8195, 92.7925),
                     erDoctors = listOf(
                         ErDoctor("Dr. K. Roy", "Trauma & Ortho ER"),
                         ErDoctor("Dr. N. Paul", "Duty Medical Officer")
@@ -213,7 +227,13 @@ object RapidMedRepository {
         CityNetwork(
             name = "Guwahati",
             samplePickup = "GS Road, Dispur",
+            defaultPickupCoord = LatLngPoint(26.1445, 91.7898),
             readyUnits = 18,
+            nearbyUnitOffsets = listOf(
+                LatLngPoint(26.1502, 91.7845),
+                LatLngPoint(26.1398, 91.7955),
+                LatLngPoint(26.1485, 91.7980)
+            ),
             hospitals = listOf(
                 Hospital(
                     id = "apollo_ghy",
@@ -222,6 +242,7 @@ object RapidMedRepository {
                     distanceKm = 3.1,
                     icuBedsFree = 16,
                     erWaitMins = 2,
+                    location = LatLngPoint(26.1560, 91.7815),
                     erDoctors = listOf(
                         ErDoctor("Dr. B. Kalita", "Head of Emergency"),
                         ErDoctor("Dr. T. Sarma", "Cardiac ICU Specialist")
@@ -234,6 +255,7 @@ object RapidMedRepository {
                     distanceKm = 4.5,
                     icuBedsFree = 11,
                     erWaitMins = 4,
+                    location = LatLngPoint(26.1325, 91.8054),
                     erDoctors = listOf(
                         ErDoctor("Dr. H. Borah", "Neuro-Trauma ER"),
                         ErDoctor("Dr. D. Baruah", "Emergency Physician")
@@ -244,7 +266,13 @@ object RapidMedRepository {
         CityNetwork(
             name = "Kolkata",
             samplePickup = "Park Street Crossing",
+            defaultPickupCoord = LatLngPoint(22.5535, 88.3520),
             readyUnits = 27,
+            nearbyUnitOffsets = listOf(
+                LatLngPoint(22.5590, 88.3480),
+                LatLngPoint(22.5465, 88.3595),
+                LatLngPoint(22.5560, 88.3620)
+            ),
             hospitals = listOf(
                 Hospital(
                     id = "amri_kol",
@@ -253,6 +281,7 @@ object RapidMedRepository {
                     distanceKm = 3.8,
                     icuBedsFree = 19,
                     erWaitMins = 3,
+                    location = LatLngPoint(22.5094, 88.3662),
                     erDoctors = listOf(
                         ErDoctor("Dr. S. Mukherjee", "Emergency Medicine"),
                         ErDoctor("Dr. A. Sen", "Critical Care MD")
@@ -263,7 +292,13 @@ object RapidMedRepository {
         CityNetwork(
             name = "Delhi NCR",
             samplePickup = "Connaught Place Outer Circle",
+            defaultPickupCoord = LatLngPoint(28.6315, 77.2167),
             readyUnits = 34,
+            nearbyUnitOffsets = listOf(
+                LatLngPoint(28.6365, 77.2110),
+                LatLngPoint(28.6250, 77.2225),
+                LatLngPoint(28.6285, 77.2090)
+            ),
             hospitals = listOf(
                 Hospital(
                     id = "aiims_del",
@@ -272,6 +307,7 @@ object RapidMedRepository {
                     distanceKm = 5.4,
                     icuBedsFree = 22,
                     erWaitMins = 5,
+                    location = LatLngPoint(28.5672, 77.2100),
                     erDoctors = listOf(
                         ErDoctor("Dr. V. Malhotra", "Trauma Surgery ER"),
                         ErDoctor("Dr. P. Verma", "Emergency Medicine")

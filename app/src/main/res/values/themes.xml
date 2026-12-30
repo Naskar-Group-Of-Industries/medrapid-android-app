@@ -2,7 +2,7 @@
     <style name="Theme.RapidMed" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">#FFFFFFFF</item>
         <item name="android:navigationBarColor">#FFFFFFFF</item>
-        <item name="android:windowBackground">#FFF6F6F6</item>
+        <item name="android:windowBackground">#FFF5F5F5</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

@@ -45,7 +45,6 @@ fun VerificationGateScreen(
             .padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Minimalist Wordmark (No company name exposed)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -82,7 +81,6 @@ fun VerificationGateScreen(
             )
         }
 
-        // Step 1: Name & Phone OTP
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("1. IDENTITY & MOBILE VERIFICATION", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
@@ -108,7 +106,7 @@ fun VerificationGateScreen(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { if (it.length <= 10) { phone = it.filter { c -> c.isDigit() }; errorMsg = null } },
-                    placeholder = { Text("10-digit Mobile Number", color = MidGrey) },
+                    placeholder = { Text("10-digit Mobile", color = MidGrey) },
                     prefix = { Text("+91 ", color = PureBlack, fontWeight = FontWeight.Bold) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
@@ -139,7 +137,11 @@ fun VerificationGateScreen(
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    Text(if (otpVerified) "Verified" else if (otpSent) "Resend" else "Get OTP", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (otpVerified) "Verified" else if (otpSent) "Resend" else "Get OTP",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
 
@@ -169,7 +171,7 @@ fun VerificationGateScreen(
                             )
                             Button(
                                 onClick = {
-                                    if (otpInput == "1234" || otpInput.length == 4) {
+                                    if (otpInput.length == 4) {
                                         otpVerified = true
                                         errorMsg = null
                                     } else {
@@ -205,7 +207,6 @@ fun VerificationGateScreen(
             }
         }
 
-        // Step 2: 24-Hour Post-Pay Legal Terms & No Self-Delete Undertaking
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("2. 24-HOUR POST-PAY UNDERTAKING", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
@@ -217,11 +218,10 @@ fun VerificationGateScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ClauseItem("Zero Payment in Emergency", "Ambulance, Nurse, ER Appointment, and Critical Doctor dispatch immediately with ₹0 upfront.")
                     ClauseItem("24-Hour Mandatory Settlement", "You legally agree to settle the total billed invoice within 24 hours of dispatch completion.")
-                    ClauseItem("Account Lock & Verification", "Your verified mobile number & device remain bound to this account. Self-deletion is disabled; closure requires support clearance with zero pending dues.")
+                    ClauseItem("Account Lock & Verification", "Your verified mobile number & device remain bound. Self-deletion is disabled; closure requires support clearance with zero pending dues.")
                 }
             }
 
-            // Optional UPI AutoPay Pre-Authorization toggle
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = PureWhite,
@@ -246,7 +246,6 @@ fun VerificationGateScreen(
                 }
             }
 
-            // Mandatory Legal Consent Checkbox
             Row(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier
@@ -285,7 +284,7 @@ fun VerificationGateScreen(
                                 fullName = fullName.trim(),
                                 phoneNumber = "+91 $phone",
                                 isPhoneVerified = true,
-                                termsAcceptedAt = "Verified & Signed Today",
+                                termsAcceptedAt = "Verified & Signed",
                                 upiMandateLinked = linkUpiMandate
                             )
                         )
@@ -298,7 +297,7 @@ fun VerificationGateScreen(
         ) {
             Text("Accept & Enter RapidMed", color = PureWhite, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
         }
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,21 +36,26 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun RapidMedAppRoot() {
-    var verifiedUser by remember { mutableStateOf<VerifiedUser?>(null) }
+    val context = LocalContext.current
+    var verifiedUser by remember { mutableStateOf(LocalStorage.loadUser(context)) }
 
     if (verifiedUser == null) {
-        VerificationGateScreen(onVerifiedComplete = { verifiedUser = it })
+        VerificationGateScreen(
+            onVerifiedComplete = { user ->
+                LocalStorage.saveUser(context, user)
+                verifiedUser = user
+            }
+        )
         return
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedCity by remember { mutableStateOf(RapidMedRepository.cities.first()) }
     var selectedHospital by remember(selectedCity.name) { mutableStateOf(selectedCity.hospitals.first()) }
-    var activePlan by remember { mutableStateOf(RapidMedRepository.regularPlan) }
+    var activePlan by remember { mutableStateOf(LocalStorage.loadPlan(context)) }
     var includeEmergencyAppt by remember { mutableStateOf(false) }
     var showCityPicker by remember { mutableStateOf(false) }
-    var invoices by remember { mutableStateOf(listOf<PostPayInvoice>()) }
-    var activeTrackingInvoice by remember { mutableStateOf<PostPayInvoice?>(null) }
+    var invoices by remember { mutableStateOf(LocalStorage.loadInvoices(context)) }
 
     Scaffold(
         containerColor = SoftGreyBg,
@@ -62,7 +68,7 @@ fun RapidMedAppRoot() {
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Rounded.Map, contentDescription = "Map") },
-                    label = { Text("Map", fontWeight = FontWeight.SemiBold) },
+                    label = { Text("Map", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = PureBlack,
                         selectedTextColor = PureBlack,
@@ -75,7 +81,7 @@ fun RapidMedAppRoot() {
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Rounded.LocalHospital, contentDescription = "ER Bay") },
-                    label = { Text("ER Bay", fontWeight = FontWeight.SemiBold) },
+                    label = { Text("ER Bay", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = PureBlack,
                         selectedTextColor = PureBlack,
@@ -88,7 +94,7 @@ fun RapidMedAppRoot() {
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Rounded.WorkspacePremium, contentDescription = "Pass") },
-                    label = { Text("Pass", fontWeight = FontWeight.SemiBold) },
+                    label = { Text("Pass", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = PureBlack,
                         selectedTextColor = PureBlack,
@@ -101,7 +107,7 @@ fun RapidMedAppRoot() {
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Rounded.Person, contentDescription = "Account") },
-                    label = { Text("Account", fontWeight = FontWeight.SemiBold) },
+                    label = { Text("Account", fontWeight = FontWeight.SemiBold, maxLines = 1) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = PureBlack,
                         selectedTextColor = PureBlack,
@@ -125,9 +131,10 @@ fun RapidMedAppRoot() {
                     includeEmergencyAppt = includeEmergencyAppt,
                     onToggleEmergencyAppt = { includeEmergencyAppt = it },
                     onOpenAccountBills = { selectedTab = 3 },
-                    onDispatchConfirmed = { newInvoice ->
-                        invoices = listOf(newInvoice) + invoices
-                        activeTrackingInvoice = newInvoice
+                    onInvoiceCreated = { newInvoice ->
+                        val updated = listOf(newInvoice) + invoices
+                        invoices = updated
+                        LocalStorage.saveInvoices(context, updated)
                     }
                 )
                 1 -> HospitalsScreen(
@@ -140,14 +147,19 @@ fun RapidMedAppRoot() {
                 )
                 2 -> MembershipScreen(
                     activePlan = activePlan,
-                    onSelectPlan = { activePlan = it }
+                    onSelectPlan = { plan ->
+                        activePlan = plan
+                        LocalStorage.savePlanId(context, plan.id)
+                    }
                 )
                 3 -> AccountBillsScreen(
                     user = verifiedUser!!,
                     activePlan = activePlan,
                     invoices = invoices,
                     onPayInvoice = { invId ->
-                        invoices = invoices.map { if (it.invoiceId == invId) it.copy(isPaid = true) else it }
+                        val updated = invoices.map { if (it.invoiceId == invId) it.copy(isPaid = true) else it }
+                        invoices = updated
+                        LocalStorage.saveInvoices(context, updated)
                     }
                 )
             }
@@ -196,13 +208,6 @@ fun RapidMedAppRoot() {
                     Text("Close", color = PureBlack, fontWeight = FontWeight.Bold)
                 }
             }
-        )
-    }
-
-    activeTrackingInvoice?.let { inv ->
-        LiveTrackingDialog(
-            invoice = inv,
-            onDismiss = { activeTrackingInvoice = null }
         )
     }
 }

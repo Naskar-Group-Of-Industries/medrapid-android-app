@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rapidmed.app.data.CityNetwork
@@ -47,7 +48,6 @@ fun HospitalsScreen(
             }
         }
 
-        // Large Rounded Search Field
         item {
             OutlinedTextField(
                 value = searchQuery,
@@ -81,25 +81,23 @@ fun HospitalsScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(hospital.name, color = PureBlack, fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+                            Text(hospital.name, color = PureBlack, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Text("${hospital.area} • ${hospital.distanceKm} km", color = DarkGrey, fontSize = 12.sp)
                         }
+                        Spacer(Modifier.width(8.dp))
                         Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
                             Text(
                                 text = "${hospital.icuBedsFree} ICU Free",
                                 color = PureBlack,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
 
-                    // Live ER Doctors Box
-                    Surface(
-                        color = SoftGreyBg,
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
+                    Surface(color = SoftGreyBg, shape = RoundedCornerShape(16.dp)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = "DOCTORS ON EMERGENCY BAY (${hospital.erDoctors.size})",
@@ -113,14 +111,15 @@ fun HospitalsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text(doc.name, color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                        Text(doc.specialty, color = DarkGrey, fontSize = 11.5.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(doc.name, color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(doc.specialty, color = DarkGrey, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
+                                    Spacer(Modifier.width(8.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(modifier = Modifier.size(7.dp).background(PureBlack, CircleShape))
                                         Spacer(Modifier.width(5.dp))
-                                        Text(doc.shift, color = PureBlack, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(doc.shift, color = PureBlack, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     }
                                 }
                                 if (idx < hospital.erDoctors.lastIndex) {
@@ -137,7 +136,7 @@ fun HospitalsScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Book Ambulance", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Book Ambulance", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { onBookToHospital(hospital, true) },
@@ -145,7 +144,7 @@ fun HospitalsScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("ER Appointment", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text("ER Appointment", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }

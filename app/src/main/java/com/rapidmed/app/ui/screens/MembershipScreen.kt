@@ -44,12 +44,8 @@ fun MembershipScreen(
             }
         }
 
-        // Current Active Status Strip
         item {
-            Surface(
-                color = PureBlack,
-                shape = RoundedCornerShape(18.dp)
-            ) {
+            Surface(color = PureBlack, shape = RoundedCornerShape(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -65,7 +61,7 @@ fun MembershipScreen(
                             border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.4f)),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Use Regular", color = PureWhite, fontSize = 11.5.sp)
+                            Text("Use Regular", color = PureWhite, fontSize = 11.5.sp, maxLines = 1)
                         }
                     } else {
                         Text("Pay-Per-Use", color = PureWhite.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -74,14 +70,13 @@ fun MembershipScreen(
             }
         }
 
-        // All 6 Paid Memberships (₹500 -> ₹9,999)
         items(RapidMedRepository.memberships) { plan ->
             val isSelected = plan.id == activePlan.id
             val isBlackTier = plan.id == "black_9999"
 
             val cardBg = if (isBlackTier) PureBlack else PureWhite
             val titleColor = if (isBlackTier) PureWhite else PureBlack
-            val mutedColor = if (isBlackTier) PureWhite.copy(alpha = 0.72f) else DarkGrey
+            val mutedColor = if (isBlackTier) PureWhite.copy(alpha = 0.74f) else DarkGrey
 
             Surface(
                 color = cardBg,
@@ -97,7 +92,7 @@ fun MembershipScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             if (plan.badge != null) {
                                 Surface(
                                     color = if (isBlackTier) PureWhite else FieldGrey,

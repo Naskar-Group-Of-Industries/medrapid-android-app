@@ -1,7 +1,14 @@
 package com.rapidmed.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,15 +17,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.rapidmed.app.data.MembershipPlan
-import com.rapidmed.app.data.PostPayInvoice
-import com.rapidmed.app.data.VerifiedUser
+import com.rapidmed.app.data.*
 import com.rapidmed.app.ui.theme.*
 
 @Composable
@@ -28,7 +35,9 @@ fun AccountBillsScreen(
     invoices: List<PostPayInvoice>,
     onPayInvoice: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val pendingTotal = invoices.filter { !it.isPaid }.sumOf { it.totalAmount }
+    var copiedEmail by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -39,7 +48,7 @@ fun AccountBillsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("ACCOUNT & POST-PAY BILLING", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("ACCOUNT, BILLS & SUPPORT", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(user.fullName, color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
         }
 
@@ -67,34 +76,22 @@ fun AccountBillsScreen(
 
                     HorizontalDivider(color = HairlineGrey)
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Membership", color = DarkGrey, fontSize = 12.5.sp)
-                        Text(activePlan.name, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("UPI AutoPay Safety Backup", color = DarkGrey, fontSize = 12.5.sp)
-                        Text(if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("24-Hour Post-Pay T&C", color = DarkGrey, fontSize = 12.5.sp)
-                        Text("Digitally Signed", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                    }
+                    InfoLine("Membership", activePlan.name)
+                    InfoLine("UPI AutoPay Safety Backup", if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked")
+                    InfoLine("24-Hour Post-Pay Terms", "Digitally Signed")
                 }
             }
         }
 
         // Pending Dues Summary Card
         item {
-            Surface(
-                color = PureBlack,
-                shape = RoundedCornerShape(20.dp)
-            ) {
+            Surface(color = PureBlack, shape = RoundedCornerShape(20.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("PENDING POST-PAY BALANCE", color = MidGrey, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         Text("₹$pendingTotal", color = PureWhite, fontSize = 28.sp, fontWeight = FontWeight.Black)
                         Text(
@@ -120,7 +117,7 @@ fun AccountBillsScreen(
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, HairlineGrey)
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(22.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                         Text("No emergency dispatches recorded yet.", color = DarkGrey, fontSize = 13.sp)
                     }
                 }
@@ -138,7 +135,16 @@ fun AccountBillsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${inv.bookingId} • ${inv.ambulanceTitle}", color = PureBlack, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                text = "${inv.bookingId} • ${inv.ambulanceTitle}",
+                                color = PureBlack,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Surface(
                                 color = if (inv.isPaid) FieldGrey else PureBlack,
                                 shape = RoundedCornerShape(8.dp)
@@ -176,12 +182,108 @@ fun AccountBillsScreen(
             }
         }
 
-        // Security Notice — NO self-delete button!
+        // Dedicated Contact Support Section
+        item {
+            Text("CONTACT SUPPORT", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+
         item {
             Surface(
-                color = FieldGrey,
-                shape = RoundedCornerShape(16.dp)
+                color = PureWhite,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, HairlineGrey)
             ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier.size(40.dp).background(FieldGrey, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.SupportAgent, contentDescription = null, tint = PureBlack, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("RapidMed Help & Compliance Desk", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(SupportConfig.SUPPORT_HOURS, color = DarkGrey, fontSize = 12.sp)
+                        }
+                    }
+
+                    // Official Support Email Box with Copy
+                    Surface(
+                        color = SoftGreyBg,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            copyToClipboard(context, SupportConfig.SUPPORT_EMAIL)
+                            copiedEmail = true
+                            Toast.makeText(context, "Support email copied", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Email, contentDescription = null, tint = PureBlack, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Official Support Email", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = SupportConfig.SUPPORT_EMAIL,
+                                    color = PureBlack,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = DarkGrey, modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    // Quick Support Actions
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                openSupportEmail(
+                                    context = context,
+                                    subject = "RapidMed Support Request — ${user.phoneNumber}",
+                                    body = "Name: ${user.fullName}\nPhone: ${user.phoneNumber}\nActive Plan: ${activePlan.name}\nPending Balance: ₹$pendingTotal\n\nDescribe your issue:\n"
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Email Support", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                openSupportEmail(
+                                    context = context,
+                                    subject = "Billing / Account Closure Review — ${user.phoneNumber}",
+                                    body = "Request Type: Billing Help / Post-Settlement Account Closure\nName: ${user.fullName}\nVerified Phone: ${user.phoneNumber}\nPending Balance: ₹$pendingTotal\n"
+                                )
+                            },
+                            border = BorderStroke(1.dp, PureBlack),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Billing / Closure", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+
+                    if (copiedEmail) {
+                        Text("Copied ${SupportConfig.SUPPORT_EMAIL} to clipboard.", color = DarkGrey, fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
+
+        // Security Policy Notice (No Self-Delete Option)
+        item {
+            Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
                     verticalAlignment = Alignment.Top
@@ -191,7 +293,7 @@ fun AccountBillsScreen(
                     Column {
                         Text("Account Protection Policy", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Self-deletion is disabled to protect 24-hour emergency post-pay settlements. Account closure requests are processed exclusively by RapidMed Compliance Support after all dues are cleared.",
+                            "Self-deletion is disabled to protect 24-hour emergency post-pay settlements. To request account closure after settling all dues, contact ${SupportConfig.SUPPORT_EMAIL}.",
                             color = DarkGrey,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp
@@ -201,4 +303,30 @@ fun AccountBillsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = DarkGrey, fontSize = 12.5.sp)
+        Text(value, color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private fun openSupportEmail(context: Context, subject: String, body: String) {
+    val uri = Uri.parse(
+        "mailto:${SupportConfig.SUPPORT_EMAIL}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+    )
+    val intent = Intent(Intent.ACTION_SENDTO, uri)
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        copyToClipboard(context, SupportConfig.SUPPORT_EMAIL)
+        Toast.makeText(context, "No email app found. Copied ${SupportConfig.SUPPORT_EMAIL}", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("Support Email", text))
 }
