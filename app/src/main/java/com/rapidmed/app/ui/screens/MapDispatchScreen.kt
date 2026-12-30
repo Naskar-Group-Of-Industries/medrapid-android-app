@@ -787,8 +787,8 @@ fun MapDispatchScreen(
                     )
                     ClinicalRowItem(
                         title = "Critical Patient — Send Doctor",
-                        subtitle = if (freeDocsLeft > 0) "FREE quota available ($freeDocsLeft left)" else "Doctor rides inside ambulance.",
-                        priceLabel = if (freeDocsLeft > 0) "FREE" else "+₹${activePlan.limits.doctorMemberRate}",
+                        subtitle = "Mandatory doctor fee (priority dispatch included).",
+                        priceLabel = "+₹${activePlan.limits.doctorMemberRate}",
                         checked = includeCriticalDoctor,
                         onToggle = { includeCriticalDoctor = it }
                     )
@@ -1192,7 +1192,7 @@ private fun CompactUberBookingSheet(
             )
             CareMiniChip(
                 title = "Doctor",
-                priceText = if (freeDocsLeft > 0) "FREE ($freeDocsLeft)" else "+₹${activePlan.limits.doctorMemberRate}",
+                priceText = "+₹${activePlan.limits.doctorMemberRate}",
                 selected = includeCriticalDoctor,
                 onClick = { onToggleCriticalDoctor(!includeCriticalDoctor) },
                 modifier = Modifier.weight(1f)
@@ -1477,7 +1477,7 @@ private fun ActiveRideBottomSheet(
                             BillLine("Priority Bed", if (session.invoice.priorityBedCharge == 0) "FREE" else "₹${session.invoice.priorityBedCharge}")
                         }
                         if (session.invoice.includeCriticalDoctor) {
-                            BillLine("Doctor On-Board", if (session.invoice.doctorCharge == 0) "FREE" else "₹${session.invoice.doctorCharge}")
+                            BillLine("Doctor On-Board (Fee)", "₹${session.invoice.doctorCharge}")
                         }
                         HorizontalDivider(color = HairlineGrey, modifier = Modifier.padding(vertical = 3.dp))
                         BillLine("Total Post-Pay Bill", "₹${session.invoice.totalAmount}", bold = true)

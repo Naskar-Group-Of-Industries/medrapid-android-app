@@ -204,8 +204,8 @@ object InvoicePdfGenerator {
                 if (invoice.includeCriticalDoctor) {
                     drawItemRow(
                         label = "Critical Patient — Emergency Doctor On-Board",
-                        detail = if (invoice.doctorCharge == 0) "Covered under ${invoice.planName} Free Quota" else "Physician dispatched inside ambulance",
-                        amountText = if (invoice.doctorCharge == 0) "FREE (Rs. 0)" else "Rs. ${invoice.doctorCharge}"
+                        detail = "Mandatory emergency physician dispatch fee (${invoice.planName} priority rate)",
+                        amountText = "Rs. ${invoice.doctorCharge}"
                     )
                 }
             }

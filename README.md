@@ -1,11 +1,11 @@
-# RapidMed v7 — Native Android App (Production Architecture)
+# RapidMed v8 — Native Android App (Profitable Membership Economics)
 
-Minimalist black, white & grey emergency ambulance dispatch Android app built with Kotlin & Jetpack Compose.
+Minimalist monochrome black, white & grey emergency ambulance dispatch app.
 
-## What's New in v7
-- **Indian-Market Realistic Pricing & Tenures**: Rapid Free (₹0) + 6 Paid Plans starting at **₹79/month** up to **₹1,299/month** with **Monthly / 3 Months (-12%) / 6 Months (-20%) / Annual (-30%)** tenures.
-- **Anti-Loss Quota Engine**: Per-cycle usage limits on Free Nurses, Priority Beds, Critical Doctors, and discounted ambulance trips (plus per-trip rupee caps) tracked automatically so the platform never runs at a loss.
-- **Fixed-Size 3D Flip Membership Cards + Buy Now Checkout**: Tap any plan card to flip in 3D (`graphicsLayer` spring animation) and inspect extended features & fair-use limits without changing card size. Includes full **Buy Now** checkout modal.
-- **Visible Ambulance Pricing Discounts**: Paid plans show strikethrough base fare, discounted fare, and exact `% OFF` badges directly on the ambulance selector cards.
-- **Automatic Itemized Billing & Native PDF Downloads**: Generates an itemized bill after every dispatch and membership purchase with 1-tap **Download PDF** directly to `Downloads/RapidMed/` using Android `PdfDocument` + `MediaStore.Downloads`.
-- **Backend-Ready Server Layer**: `BackendApiClient.kt` + `server-blueprint/` (PostgreSQL schema + REST API contract) ready to connect with a single config switch.
+## Key Upgrades in v8
+- **Zero-Loss Sustainable Membership Economics**:
+  - **No Free Nurses on Starting Plans**: Rapid Free, Lite (₹79), Plus (₹149), and Family (₹249) offer discounted member nurse rates (₹499–₹599) instead of free nurses.
+  - **Strict Max 1–3 Free Nurse Cap on Upper Plans**: Senior Care (1 Free), Prime (2 Free), Black (3 Free max/cycle).
+  - **Mandatory Doctor Fee Across ALL Plans**: RapidMed never pays doctor fees out of pocket. Members get priority physician dispatch and reduced platform markup (₹2,299 down to ₹1,699 direct fee), while covering 100% of the doctor's payout.
+  - **Margin-Safe Ambulance Discounts**: 5% -> 20% off with hard ride counts and rupee caps per trip.
+- **3D Flip Membership Cards + 4 Billing Tenures + Buy Now Checkout + Auto PDF Bills + Live Navigation + Backend Ready**.

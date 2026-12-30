@@ -111,16 +111,26 @@ fun MembershipScreen(
                         val ridesLeft = (activePlan.limits.maxDiscountedRidesPerCycle - planUsage.ridesUsed).coerceAtLeast(0)
                         val nursesLeft = (activePlan.limits.freeNurseQuota - planUsage.freeNursesUsed).coerceAtLeast(0)
                         val bedsLeft = (activePlan.limits.freeBedQuota - planUsage.freeBedsUsed).coerceAtLeast(0)
-                        val docsLeft = (activePlan.limits.freeDoctorQuota - planUsage.freeDoctorsUsed).coerceAtLeast(0)
+
+                        val nurseText = if (activePlan.limits.freeNurseQuota > 0) {
+                            "$nursesLeft/${activePlan.limits.freeNurseQuota} Free"
+                        } else {
+                            "₹${activePlan.limits.nurseOverQuotaRate}"
+                        }
+                        val bedText = if (activePlan.limits.freeBedQuota > 0) {
+                            "$bedsLeft/${activePlan.limits.freeBedQuota} Free"
+                        } else {
+                            "₹${activePlan.limits.bedMemberRate}"
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             QuotaPill("Rides", "$ridesLeft/${activePlan.limits.maxDiscountedRidesPerCycle}", Modifier.weight(1f))
-                            QuotaPill("Nurse", "$nursesLeft/${activePlan.limits.freeNurseQuota}", Modifier.weight(1f))
-                            QuotaPill("Beds", "$bedsLeft/${activePlan.limits.freeBedQuota}", Modifier.weight(1f))
-                            QuotaPill("Doctor", "$docsLeft/${activePlan.limits.freeDoctorQuota}", Modifier.weight(1f))
+                            QuotaPill("Nurse", nurseText, Modifier.weight(1f))
+                            QuotaPill("Fast Bed", bedText, Modifier.weight(1f))
+                            QuotaPill("Doc Fee", "₹${activePlan.limits.doctorMemberRate}", Modifier.weight(1f))
                         }
                     }
                 }

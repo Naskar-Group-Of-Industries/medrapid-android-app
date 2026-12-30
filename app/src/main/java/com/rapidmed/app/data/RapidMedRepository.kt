@@ -15,7 +15,7 @@ object RapidMedRepository {
     const val STANDARD_BED_RATE = 999
     const val STANDARD_DOCTOR_RATE = 2499
 
-    // 1. FREE FOREVER PLAN (₹0)
+    // 1. RAPID FREE (₹0 Forever)
     val freePlan = MembershipPlan(
         id = "free_0",
         name = "Rapid Free",
@@ -31,7 +31,7 @@ object RapidMedRepository {
             "Emergency Medical ID + 1-tap SOS family share"
         ),
         backExtendedFeatures = listOf(
-            "Standard ambulance fares with transparent breakdown",
+            "Standard ambulance fares with transparent billing",
             "Instant itemized PDF bills saved after every trip",
             "Access to Rapid Go, Cardiac ICU & Trauma Pro units",
             "Verified OTP security with 24/7 email support",
@@ -47,15 +47,15 @@ object RapidMedRepository {
             freeDoctorQuota = 0,
             doctorMemberRate = STANDARD_DOCTOR_RATE,
             limitSummaryLines = listOf(
-                "Ambulance Discount: Standard Fare (0% off)",
-                "On-Board Nurse: ₹699 per trip (pay-per-use)",
-                "Priority Hospital Bed: ₹999 per admission",
-                "Doctor in Ambulance: ₹2,499 per escalation"
+                "Ambulance: Standard fare (0% off)",
+                "On-Board Nurse: ₹699/trip (no free quota)",
+                "Priority Bed: ₹999/admission",
+                "Doctor Fee (Mandatory): ₹2,499/visit"
             )
         )
     )
 
-    // 6 AFFORDABLE INDIAN PAID PLANS (₹79/mo -> ₹1,299/mo with Quarterly/Half-Yearly/Yearly discounts)
+    // 6 SUSTAINABLE INDIAN PAID PLANS (Zero Free Nurses on Starting Plans • Max 3 Nurses • Doctor Fee ALWAYS Paid by User)
     val paidMemberships = listOf(
         MembershipPlan(
             id = "lite_79",
@@ -66,32 +66,32 @@ object RapidMedRepository {
             baseFareDiscountPct = 5,
             settlementWindowHours = 24,
             frontHighlights = listOf(
-                "5% OFF ambulance fares (up to ₹150/trip)",
-                "1 FREE On-Board Nurse included in cycle",
-                "Priority Hospital Bed at ₹699 (save ₹300)",
-                "Doctor-in-Ambulance at ₹1,999 (save ₹500)"
+                "5% OFF ambulance fares (up to ₹100/trip)",
+                "On-Board Nurse at ₹599 (save ₹100/trip)",
+                "Priority Hospital Bed at ₹799 (save ₹200)",
+                "Priority Doctor Access • ₹2,299 doc fee"
             ),
             backExtendedFeatures = listOf(
                 "Faster matching in standard dispatch queue",
-                "1 Free On-Board Nurse, then ₹499 per extra trip",
-                "Hospital pre-arrival alert sent automatically",
+                "Zero night-hour convenience fee (11 PM–6 AM)",
+                "Automatic hospital reception pre-arrival alert",
                 "Instant downloadable PDF GST/Trip invoices",
                 "All Rapid Free Medical ID & SOS tools included"
             ),
             limits = PlanQuotaLimits(
-                maxDiscountedRidesPerCycle = 2,
-                maxAmbulanceDiscountCapInr = 150,
-                freeNurseQuota = 1,
-                nurseOverQuotaRate = 499,
+                maxDiscountedRidesPerCycle = 1,
+                maxAmbulanceDiscountCapInr = 100,
+                freeNurseQuota = 0,
+                nurseOverQuotaRate = 599,
                 freeBedQuota = 0,
-                bedMemberRate = 699,
+                bedMemberRate = 799,
                 freeDoctorQuota = 0,
-                doctorMemberRate = 1999,
+                doctorMemberRate = 2299,
                 limitSummaryLines = listOf(
-                    "Rides: 5% off up to 2 trips/cycle (cap ₹150/trip)",
-                    "Nurse: 1 free/cycle, then ₹499/trip",
-                    "Fast Bed: ₹699/visit (up to 2/cycle)",
-                    "Doctor Dispatch: ₹1,999/visit"
+                    "Rides: 5% off (1 trip/cycle, cap ₹100)",
+                    "On-Board Nurse: ₹599/trip (paid member rate)",
+                    "Priority Bed: ₹799/visit",
+                    "Doctor Fee (Mandatory): ₹2,299/visit"
                 )
             )
         ),
@@ -101,35 +101,35 @@ object RapidMedRepository {
             monthlyPrice = 149,
             coverageLabel = "Up to 2 Members",
             badge = "VALUE",
-            baseFareDiscountPct = 10,
+            baseFareDiscountPct = 8,
             settlementWindowHours = 24,
             frontHighlights = listOf(
-                "10% OFF ambulance fares (up to ₹300/trip)",
-                "2 FREE On-Board Nurses included in cycle",
-                "Priority Hospital Bed at ₹499 (50% OFF)",
-                "Doctor-in-Ambulance at ₹1,499 (save ₹1,000)"
+                "8% OFF ambulance fares (up to ₹150/trip)",
+                "On-Board Nurse at ₹549 (save ₹150/trip)",
+                "Priority Hospital Bed at ₹649 (save ₹350)",
+                "Priority Doctor Access • ₹2,149 doc fee"
             ),
             backExtendedFeatures = listOf(
-                "Covers you + 1 partner/parent under one Pass",
-                "10% instant discount on BLS, Cardiac & Trauma units",
-                "2 Free Nurse trips, then ₹399 per extra trip",
-                "Direct hospital reception pre-registration",
-                "Zero surge pricing during night hours (11 PM–6 AM)"
+                "Covers you + 1 partner or parent under one Pass",
+                "8% instant discount on BLS, Cardiac & Trauma units",
+                "Zero night & rain surge pricing on bookings",
+                "Pre-filled Medical ID shared directly with crew",
+                "Live family trip link + PDF bills after every use"
             ),
             limits = PlanQuotaLimits(
-                maxDiscountedRidesPerCycle = 4,
-                maxAmbulanceDiscountCapInr = 300,
-                freeNurseQuota = 2,
-                nurseOverQuotaRate = 399,
+                maxDiscountedRidesPerCycle = 2,
+                maxAmbulanceDiscountCapInr = 150,
+                freeNurseQuota = 0,
+                nurseOverQuotaRate = 549,
                 freeBedQuota = 0,
-                bedMemberRate = 499,
+                bedMemberRate = 649,
                 freeDoctorQuota = 0,
-                doctorMemberRate = 1499,
+                doctorMemberRate = 2149,
                 limitSummaryLines = listOf(
-                    "Rides: 10% off up to 4 trips/cycle (cap ₹300/trip)",
-                    "Nurse: 2 free/cycle, then ₹399/trip",
-                    "Fast Bed: ₹499/visit",
-                    "Doctor Dispatch: ₹1,499/visit"
+                    "Rides: 8% off (2 trips/cycle, cap ₹150/trip)",
+                    "On-Board Nurse: ₹549/trip (paid member rate)",
+                    "Priority Bed: ₹649/visit",
+                    "Doctor Fee (Mandatory): ₹2,149/visit"
                 )
             )
         ),
@@ -139,35 +139,35 @@ object RapidMedRepository {
             monthlyPrice = 249,
             coverageLabel = "Up to 4 Family Members",
             badge = "MOST POPULAR",
-            baseFareDiscountPct = 15,
+            baseFareDiscountPct = 10,
             settlementWindowHours = 24,
             frontHighlights = listOf(
-                "15% OFF ambulance fares (up to ₹500/trip)",
-                "3 FREE On-Board Nurses included in cycle",
-                "Priority Hospital Bed at ₹349 (65% OFF)",
-                "Doctor-in-Ambulance at ₹1,199 (save ₹1,300)"
+                "10% OFF ambulance fares (up to ₹250/trip)",
+                "On-Board Nurse at ₹499 (save ₹200/trip)",
+                "Priority Hospital Bed at ₹499 (50% OFF)",
+                "Priority Doctor Dispatch • ₹1,999 doc fee"
             ),
             backExtendedFeatures = listOf(
                 "Protects up to 4 family members across cities",
-                "Priority ambulance allocation during peak traffic",
-                "3 Free Nurse trips, then ₹299 per extra trip",
-                "1-tap live SOS tracking link sent to family",
-                "Hospital desk cashless/discharge bill coordination"
+                "Priority ambulance queue during peak traffic",
+                "Hospital desk cashless/admission pre-coordination",
+                "1-tap automated SOS broadcast to family contacts",
+                "Zero platform markup on priority bed coordination"
             ),
             limits = PlanQuotaLimits(
-                maxDiscountedRidesPerCycle = 6,
-                maxAmbulanceDiscountCapInr = 500,
-                freeNurseQuota = 3,
-                nurseOverQuotaRate = 299,
+                maxDiscountedRidesPerCycle = 3,
+                maxAmbulanceDiscountCapInr = 250,
+                freeNurseQuota = 0,
+                nurseOverQuotaRate = 499,
                 freeBedQuota = 0,
-                bedMemberRate = 349,
+                bedMemberRate = 499,
                 freeDoctorQuota = 0,
-                doctorMemberRate = 1199,
+                doctorMemberRate = 1999,
                 limitSummaryLines = listOf(
-                    "Rides: 15% off up to 6 trips/cycle (cap ₹500/trip)",
-                    "Nurse: 3 free/cycle, then ₹299/trip",
-                    "Fast Bed: ₹349/visit",
-                    "Doctor Dispatch: ₹1,199/visit"
+                    "Rides: 10% off (3 trips/cycle, cap ₹250/trip)",
+                    "On-Board Nurse: ₹499/trip (paid member rate)",
+                    "Priority Bed: ₹499/visit",
+                    "Doctor Fee (Mandatory): ₹1,999/visit"
                 )
             )
         ),
@@ -177,35 +177,35 @@ object RapidMedRepository {
             monthlyPrice = 399,
             coverageLabel = "2 Seniors + 2 Caregivers",
             badge = "CARDIAC PRIORITY",
-            baseFareDiscountPct = 20,
+            baseFareDiscountPct = 12,
             settlementWindowHours = 36,
             frontHighlights = listOf(
-                "20% OFF ambulance fares (up to ₹700/trip)",
-                "4 FREE Nurses + 2 FREE Priority Beds/cycle",
-                "Doctor-in-Ambulance at ₹799 (68% OFF)",
-                "Extended 36-hour post-emergency billing"
+                "12% OFF ambulance fares (up to ₹350/trip)",
+                "1 FREE On-Board Nurse/cycle (then ₹449)",
+                "1 FREE Priority Bed/cycle (then ₹399)",
+                "Cardiac Doctor Priority • ₹1,899 doc fee"
             ),
             backExtendedFeatures = listOf(
-                "Dedicated Cardiac ICU & Oxygen ambulance priority",
-                "4 Free Nurse trips (then ₹199) + 2 Free Fast Beds",
-                "Automatic caregiver alert when ambulance dispatches",
-                "Medical ID vitals & allergy sheet shared with crew",
-                "Extended 36-hour settlement window for peace of mind"
+                "Priority Cardiac ICU & Oxygen ambulance routing",
+                "Automatic caregiver alert the second a trip starts",
+                "Vitals & allergy Medical ID pre-sent to hospital",
+                "Extended 36-hour post-emergency billing window",
+                "Dedicated senior admission desk coordination"
             ),
             limits = PlanQuotaLimits(
-                maxDiscountedRidesPerCycle = 8,
-                maxAmbulanceDiscountCapInr = 700,
-                freeNurseQuota = 4,
-                nurseOverQuotaRate = 199,
-                freeBedQuota = 2,
-                bedMemberRate = 299,
+                maxDiscountedRidesPerCycle = 4,
+                maxAmbulanceDiscountCapInr = 350,
+                freeNurseQuota = 1,
+                nurseOverQuotaRate = 449,
+                freeBedQuota = 1,
+                bedMemberRate = 399,
                 freeDoctorQuota = 0,
-                doctorMemberRate = 799,
+                doctorMemberRate = 1899,
                 limitSummaryLines = listOf(
-                    "Rides: 20% off up to 8 trips/cycle (cap ₹700/trip)",
-                    "Nurse: 4 free/cycle, then ₹199/trip",
-                    "Fast Bed: 2 free/cycle, then ₹299/visit",
-                    "Doctor Dispatch: ₹799/visit"
+                    "Rides: 12% off (4 trips/cycle, cap ₹350/trip)",
+                    "Nurse: Max 1 FREE/cycle, then ₹449/trip",
+                    "Priority Bed: 1 FREE/cycle, then ₹399/visit",
+                    "Doctor Fee (Mandatory): ₹1,899/visit"
                 )
             )
         ),
@@ -215,35 +215,35 @@ object RapidMedRepository {
             monthlyPrice = 699,
             coverageLabel = "Up to 6 Members",
             badge = "PRIORITY FLEET",
-            baseFareDiscountPct = 25,
+            baseFareDiscountPct = 15,
             settlementWindowHours = 48,
             frontHighlights = listOf(
-                "25% OFF ambulance fares (up to ₹1,000/trip)",
-                "6 FREE Nurses + 4 FREE Priority Beds/cycle",
-                "2 FREE Critical Doctor Dispatches/cycle",
-                "Extended 48-hour post-emergency billing"
+                "15% OFF ambulance fares (up to ₹500/trip)",
+                "2 FREE On-Board Nurses/cycle (then ₹399)",
+                "2 FREE Priority Beds/cycle (then ₹299)",
+                "Fast-Track Doctor Dispatch • ₹1,799 doc fee"
             ),
             backExtendedFeatures = listOf(
                 "Covers joint families up to 6 verified members",
-                "2 Free Critical Doctor dispatches (then ₹599/visit)",
-                "Zero night/rain/festival surge pricing guaranteed",
-                "Dedicated emergency coordinator on phone",
-                "Priority ICU bed reservation across listed hospitals"
+                "Zero night, rain, or peak-hour surge guaranteed",
+                "Dedicated phone coordinator during active trips",
+                "Priority ICU bed coordination at listed hospitals",
+                "Extended 48-hour post-emergency settlement"
             ),
             limits = PlanQuotaLimits(
-                maxDiscountedRidesPerCycle = 10,
-                maxAmbulanceDiscountCapInr = 1000,
-                freeNurseQuota = 6,
-                nurseOverQuotaRate = 149,
-                freeBedQuota = 4,
-                bedMemberRate = 199,
-                freeDoctorQuota = 2,
-                doctorMemberRate = 599,
+                maxDiscountedRidesPerCycle = 5,
+                maxAmbulanceDiscountCapInr = 500,
+                freeNurseQuota = 2,
+                nurseOverQuotaRate = 399,
+                freeBedQuota = 2,
+                bedMemberRate = 299,
+                freeDoctorQuota = 0,
+                doctorMemberRate = 1799,
                 limitSummaryLines = listOf(
-                    "Rides: 25% off up to 10 trips/cycle (cap ₹1,000/trip)",
-                    "Nurse: 6 free/cycle, then ₹149/trip",
-                    "Fast Bed: 4 free/cycle, then ₹199/visit",
-                    "Doctor: 2 free/cycle, then ₹599/visit"
+                    "Rides: 15% off (5 trips/cycle, cap ₹500/trip)",
+                    "Nurse: Max 2 FREE/cycle, then ₹399/trip",
+                    "Priority Bed: 2 FREE/cycle, then ₹299/visit",
+                    "Doctor Fee (Mandatory): ₹1,799/visit"
                 )
             )
         ),
@@ -253,35 +253,35 @@ object RapidMedRepository {
             monthlyPrice = 1299,
             coverageLabel = "Household VIP • Up to 8",
             badge = "BLACK TIER",
-            baseFareDiscountPct = 35,
+            baseFareDiscountPct = 20,
             settlementWindowHours = 72,
             frontHighlights = listOf(
-                "35% OFF ambulance fares (up to ₹1,500/trip)",
-                "10 FREE Nurses + 6 FREE Priority Beds/cycle",
-                "3 FREE Critical Doctor Dispatches/cycle",
-                "72-hour concierge post-emergency billing"
+                "20% OFF ambulance fares (up to ₹750/trip)",
+                "3 FREE On-Board Nurses/cycle (Max • then ₹349)",
+                "3 FREE Priority Beds/cycle (then ₹199)",
+                "Direct Doctor Fee ₹1,699 (₹0 platform fee)"
             ),
             backExtendedFeatures = listOf(
-                "Top-tier Trauma Pro & Cardiac ICU standby priority",
-                "3 Free Doctor-in-Ambulance escalations (then ₹399)",
+                "Highest Trauma Pro & Cardiac ICU dispatch priority",
+                "Zero platform markup on Doctor-in-Ambulance fees",
                 "Covers up to 8 household members across all cities",
-                "Dedicated admission concierge at partner hospitals",
-                "72-hour flexible settlement + priority support desk"
+                "VIP hospital admission & billing concierge desk",
+                "72-hour flexible post-emergency settlement"
             ),
             limits = PlanQuotaLimits(
-                maxDiscountedRidesPerCycle = 15,
-                maxAmbulanceDiscountCapInr = 1500,
-                freeNurseQuota = 10,
-                nurseOverQuotaRate = 99,
-                freeBedQuota = 6,
-                bedMemberRate = 149,
-                freeDoctorQuota = 3,
-                doctorMemberRate = 399,
+                maxDiscountedRidesPerCycle = 6,
+                maxAmbulanceDiscountCapInr = 750,
+                freeNurseQuota = 3,
+                nurseOverQuotaRate = 349,
+                freeBedQuota = 3,
+                bedMemberRate = 199,
+                freeDoctorQuota = 0,
+                doctorMemberRate = 1699,
                 limitSummaryLines = listOf(
-                    "Rides: 35% off up to 15 trips/cycle (cap ₹1,500/trip)",
-                    "Nurse: 10 free/cycle, then ₹99/trip",
-                    "Fast Bed: 6 free/cycle, then ₹149/visit",
-                    "Doctor: 3 free/cycle, then ₹399/visit"
+                    "Rides: 20% off (6 trips/cycle, cap ₹750/trip)",
+                    "Nurse: Max 3 FREE/cycle, then ₹349/trip",
+                    "Priority Bed: 3 FREE/cycle, then ₹199/visit",
+                    "Doctor Fee (Direct, Mandatory): ₹1,699/visit"
                 )
             )
         )
@@ -293,7 +293,10 @@ object RapidMedRepository {
         allPlans.find { it.id == planId } ?: freePlan
 
     /**
-     * Loss-proof fare engine: enforces per-trip rupee caps and fair-use cycle quotas.
+     * Profit-protected fare engine:
+     * - Enforces per-cycle ride caps & rupee ceilings on ambulance discounts
+     * - Enforces strict max 1–3 free nurse caps on upper tiers only (0 free on starting plans)
+     * - Doctor fee is ALWAYS charged to the user (0 free doctors — zero out-of-pocket loss!)
      */
     fun calculateFleetFare(
         fleet: AmbulanceTier,
@@ -336,13 +339,8 @@ object RapidMedRepository {
             else -> plan.limits.bedMemberRate
         }
 
-        val freeDocsLeft = (plan.limits.freeDoctorQuota - usage.freeDoctorsUsed).coerceAtLeast(0)
-        val docQuotaUsed = includeCriticalDoctor && freeDocsLeft > 0
-        val docCost = when {
-            !includeCriticalDoctor -> 0
-            docQuotaUsed -> 0
-            else -> plan.limits.doctorMemberRate
-        }
+        // Doctor fee is ALWAYS required — never subsidized out-of-pocket!
+        val docCost = if (includeCriticalDoctor) plan.limits.doctorMemberRate else 0
 
         val standardTotal = fleet.baseFare +
             (if (includeNurse) STANDARD_NURSE_RATE else 0) +
@@ -362,7 +360,7 @@ object RapidMedRepository {
             priorityBedCost = bedCost,
             bedQuotaUsed = bedQuotaUsed,
             doctorCost = docCost,
-            doctorQuotaUsed = docQuotaUsed,
+            doctorQuotaUsed = false,
             totalPayable = payable,
             totalSavings = savings
         )
