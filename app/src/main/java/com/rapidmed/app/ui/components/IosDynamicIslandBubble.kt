@@ -285,25 +285,31 @@ fun IosDynamicIslandBubble(
                             hospitalShort = rideSession.invoice.hospitalName.split(" ").take(2).joinToString(" ")
                         )
 
-                        // Row 3: Organized Metadata Strip (Unit Plate • Start PIN • Crew)
+                        // Row 3: Organized Multi-App Metadata Strip (Driver • Hospital Bed • Clinical Crew)
                         Surface(color = IslandSurface, shape = RoundedCornerShape(14.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(rideSession.invoice.vehiclePlate, color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                                    val crewLine = buildList {
-                                        add(rideSession.invoice.ambulanceTitle)
-                                        if (rideSession.invoice.includeNurse) add("Nurse")
-                                        if (rideSession.invoice.includeCriticalDoctor) add("Doctor")
-                                        if (rideSession.invoice.includePriorityBed) add("Fast Bed")
-                                    }.joinToString(" • ")
-                                    Text(crewLine, color = MidGrey, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${rideSession.invoice.vehiclePlate} • ${rideSession.triageSeverity.label.uppercase()}",
+                                            color = PureWhite,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val hospLine = rideSession.multiAppSync.reservedBedLabel?.let {
+                                            "${rideSession.multiAppSync.hospitalStatus} • $it"
+                                        } ?: rideSession.multiAppSync.hospitalStatus
+                                        Text(hospLine, color = MidGrey, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
 
                                 if (rideSession.phase == TripPhase.ARRIVING_TO_PICKUP) {
                                     Surface(color = Charcoal, shape = RoundedCornerShape(9.dp)) {
@@ -326,6 +332,23 @@ fun IosDynamicIslandBubble(
                                         )
                                     }
                                 }
+                                }
+                                val syncSummary = buildList {
+                                    add("Driver: ${rideSession.multiAppSync.driverStatus}")
+                                    if (rideSession.invoice.includeNurse) {
+                                        add("Nurse: ${rideSession.multiAppSync.nurseStatus}")
+                                    }
+                                    if (rideSession.invoice.includeCriticalDoctor || rideSession.multiAppSync.escalatedMidTrip) {
+                                        add("Doctor: ${rideSession.multiAppSync.doctorStatus}")
+                                    }
+                                }.joinToString(" • ")
+                                Text(
+                                    text = syncSummary,
+                                    color = PureWhite.copy(alpha = 0.72f),
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
 

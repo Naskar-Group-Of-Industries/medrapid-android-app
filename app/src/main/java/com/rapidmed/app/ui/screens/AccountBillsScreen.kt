@@ -44,6 +44,10 @@ fun AccountBillsScreen(
     onAddOrUpdateFamilyMember: (FamilyMember) -> Unit,
     onRemoveFamilyMember: (String) -> Unit,
     onOpenPassTab: () -> Unit,
+    serverConfig: ServerEndpointConfig,
+    pendingOutboxCount: Int,
+    onSaveServerConfig: (ServerEndpointConfig) -> Unit,
+    onFlushOutbox: () -> Unit,
     invoices: List<PostPayInvoice>,
     onPayInvoice: (String) -> Unit,
     onShowIslandNotice: (String, String, String) -> Unit
@@ -57,6 +61,7 @@ fun AccountBillsScreen(
 
     // Family Member Add/Edit Dialog state
     var showFamilyDialog by remember { mutableStateOf(false) }
+    var showServerDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<FamilyMember?>(null) }
 
     val maxExtraSlots = activePlan.maxAdditionalFamilyMembers
@@ -101,7 +106,20 @@ fun AccountBillsScreen(
 
                     InfoLine("Active Plan", "${activePlan.name} (${activePlan.coverageLabel})")
                     InfoLine("UPI AutoPay Safety Backup", if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked")
-                    InfoLine("Backend Sync Mode", if (BackendConfig.USE_LIVE_BACKEND) "Live Server" else "Ready (Local Sandbox)")
+                    InfoLine("Backend Sync Mode", if (serverConfig.useLiveBackend) "Live 4-App Server" else "Sandbox (Server Ready)")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { showServerDialog = true }.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (pendingOutboxCount > 0) "Server & Multi-App Sync ($pendingOutboxCount queued)" else "Configure Server & Ecosystem Sync",
+                            color = PureBlack,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PureBlack, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -600,6 +618,49 @@ fun AccountBillsScreen(
             }
         }
 
+
+        // Life-Critical National Emergency Fail-Safe Backup (108 / 112)
+        item(key = "acc_failsafe_108") {
+            Surface(
+                color = PureWhite,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, HairlineGrey)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.HealthAndSafety, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text("National Emergency Backup", color = PureBlack, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                            Text("1-tap direct dial if mobile internet is unavailable", color = DarkGrey, fontSize = 11.5.sp)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:108"))) },
+                            border = BorderStroke(1.dp, PureBlack),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Phone, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("108 Ambulance", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"))) },
+                            border = BorderStroke(1.dp, PureBlack),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Phone, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("112 Emergency", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
         // Security & Legal Enforcement Policy
         item(key = "acc_policy") {
             Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp)) {
@@ -631,6 +692,138 @@ fun AccountBillsScreen(
             onSave = { saved ->
                 onAddOrUpdateFamilyMember(saved)
                 showFamilyDialog = false
+            }
+        )
+    }
+
+
+    if (showServerDialog) {
+        var useLive by remember { mutableStateOf(serverConfig.useLiveBackend) }
+        var baseUrl by remember { mutableStateOf(serverConfig.baseUrl) }
+        var wsUrl by remember { mutableStateOf(serverConfig.wsBaseUrl) }
+        var healthResult by remember { mutableStateOf<String?>(null) }
+        var isTesting by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showServerDialog = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Column {
+                    Text("4-APP ECOSYSTEM SERVER", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("Backend & Multi-App Sync", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(color = SoftGreyBg, shape = RoundedCornerShape(14.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("CONNECTED ECOSYSTEM ROLES", color = MidGrey, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("• App 1: RapidMed Patient (Active)", color = PureBlack, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text("• App 2: Driver & Fleet GPS App (DRIVER)", color = DarkGrey, fontSize = 11.5.sp)
+                            Text("• App 3: Hospital Command App (HOSPITAL)", color = DarkGrey, fontSize = 11.5.sp)
+                            Text("• App 4: Nurse & Doctor Crew App (NURSE/DOCTOR)", color = DarkGrey, fontSize = 11.5.sp)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { useLive = !useLive },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable Live Server Mode", color = PureBlack, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                            Text("Off = Local Sandbox • On = Live REST + WebSocket", color = DarkGrey, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = useLive,
+                            onCheckedChange = { useLive = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureWhite, checkedTrackColor = PureBlack)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it },
+                        label = { Text("REST API Base URL") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = wsUrl,
+                        onValueChange = { wsUrl = it },
+                        label = { Text("WebSocket Base URL") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                isTesting = true
+                                scope.launch {
+                                    BackendConfig.applyFrom(ServerEndpointConfig(useLive, baseUrl.trim(), wsUrl.trim()))
+                                    val res = BackendApiClient.checkServerHealth()
+                                    isTesting = false
+                                    healthResult = when (res) {
+                                        is ApiResult.Success -> "Connected: ${res.data}"
+                                        is ApiResult.Error -> "Offline / Unreachable: ${res.message}"
+                                    }
+                                }
+                            },
+                            enabled = !isTesting,
+                            border = BorderStroke(1.dp, PureBlack),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isTesting) "Testing..." else "Test Health", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (pendingOutboxCount > 0) {
+                            OutlinedButton(
+                                onClick = { onFlushOutbox() },
+                                border = BorderStroke(1.dp, PureBlack),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Retry ($pendingOutboxCount)", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    if (healthResult != null) {
+                        Text(healthResult!!, color = Charcoal, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveServerConfig(
+                            ServerEndpointConfig(
+                                useLiveBackend = useLive,
+                                baseUrl = baseUrl.trim().ifBlank { "https://api.rapidmed.in/v1" },
+                                wsBaseUrl = wsUrl.trim().ifBlank { "wss://api.rapidmed.in/v1" }
+                            )
+                        )
+                        showServerDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Save Config", color = PureWhite, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showServerDialog = false }) {
+                    Text("Cancel", color = PureBlack)
+                }
             }
         )
     }

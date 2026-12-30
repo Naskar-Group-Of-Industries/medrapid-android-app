@@ -62,7 +62,9 @@ fun MapDispatchScreen(
     includePriorityBed: Boolean,
     onTogglePriorityBed: (Boolean) -> Unit,
     onOpenAccountBills: () -> Unit,
-    onStartRideDispatch: (PostPayInvoice, CalculatedDispatchPricing, LatLngPoint, LatLngPoint) -> Unit,
+    onStartRideDispatch: (PostPayInvoice, CalculatedDispatchPricing, TriageSeverity, LatLngPoint, LatLngPoint) -> Unit,
+    onEscalateDoctorMidTrip: () -> Unit,
+    onTriggerSosPanic: (LatLngPoint) -> Unit,
     onStartHospitalLeg: () -> Unit,
     onCompleteHandover: () -> Unit,
     onCloseRideSession: () -> Unit,
@@ -101,6 +103,7 @@ fun MapDispatchScreen(
     var showHospitalSheet by remember { mutableStateOf(false) }
     var showPickupEditDialog by remember { mutableStateOf(false) }
     var selectedPatientLabel by remember { mutableStateOf("Self") }
+    var selectedTriage by remember { mutableStateOf(TriageSeverity.URGENT) }
     var showPatientPicker by remember { mutableStateOf(false) }
 
     var previewRoute by remember { mutableStateOf<RouteResult?>(null) }
@@ -547,7 +550,12 @@ fun MapDispatchScreen(
                                 context.startActivity(dial)
                             },
                             onShareSos = {
+                                onTriggerSosPanic(liveAmbulanceCoord ?: rideSession.pickupCoord)
                                 shareSosTrip(context, rideSession)
+                            },
+                            onEscalateDoctor = onEscalateDoctorMidTrip,
+                            onDialNational108 = {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:108")))
                             },
                             onDownloadPdfBill = {
                                 scope.launch {
@@ -573,6 +581,8 @@ fun MapDispatchScreen(
                             selectedPatientLabel = selectedPatientLabel,
                             hasCoveredFamily = familyMembers.isNotEmpty(),
                             onOpenPatientPicker = { showPatientPicker = true },
+                            selectedTriage = selectedTriage,
+                            onSelectTriage = { selectedTriage = it },
                             selectedHospital = selectedHospital,
                             onOpenHospitalPicker = { showHospitalSheet = true },
                             selectedFleet = selectedFleet,
@@ -615,7 +625,7 @@ fun MapDispatchScreen(
                                     isPaid = false
                                 )
                                 isPickOnMapMode = false
-                                onStartRideDispatch(inv, livePricing, pickupCoord, selectedHospital.location)
+                                onStartRideDispatch(inv, livePricing, selectedTriage, pickupCoord, selectedHospital.location)
                             }
                         )
                     }
@@ -882,6 +892,8 @@ private fun CompactUberBookingSheet(
     selectedPatientLabel: String,
     hasCoveredFamily: Boolean,
     onOpenPatientPicker: () -> Unit,
+    selectedTriage: TriageSeverity,
+    onSelectTriage: (TriageSeverity) -> Unit,
     selectedHospital: Hospital,
     onOpenHospitalPicker: () -> Unit,
     selectedFleet: AmbulanceTier,
@@ -928,6 +940,38 @@ private fun CompactUberBookingSheet(
                         Spacer(Modifier.width(5.dp))
                         Text(selectedPatientLabel, color = PureBlack, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = DarkGrey, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+
+        // Compact Life-Critical Triage Selector (Transmits urgency to Driver, Hospital & Crew Apps)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TriageSeverity.entries.forEach { sev ->
+                val active = sev == selectedTriage
+                Surface(
+                    color = if (active) PureBlack else SoftGreyBg,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, if (active) PureBlack else HairlineGrey),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onSelectTriage(sev) }
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = if (sev == TriageSeverity.CRITICAL) "Critical SOS" else sev.label,
+                            color = if (active) PureWhite else Charcoal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -1227,6 +1271,8 @@ private fun ActiveRideBottomSheet(
     metrics: LiveTripMetrics,
     onCallDriver: () -> Unit,
     onShareSos: () -> Unit,
+    onEscalateDoctor: () -> Unit,
+    onDialNational108: () -> Unit,
     onDownloadPdfBill: () -> Unit,
     onStartHospitalLeg: () -> Unit,
     onCompleteHandover: () -> Unit,
@@ -1248,13 +1294,25 @@ private fun ActiveRideBottomSheet(
                     trackColor = FieldGrey
                 )
                 Text("Alerting ${session.invoice.hospitalName} • ₹0 charged now.", color = DarkGrey, fontSize = 12.5.sp)
-                OutlinedButton(
-                    onClick = onCloseSession,
-                    border = BorderStroke(1.dp, PureBlack),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Cancel Search", color = PureBlack, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onCloseSession,
+                        border = BorderStroke(1.dp, PureBlack),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = PureBlack, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onDialNational108,
+                        border = BorderStroke(1.dp, HairlineGrey),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Phone, contentDescription = null, tint = PureBlack, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Dial 108 Backup", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
                 }
             }
 
@@ -1354,6 +1412,59 @@ private fun ActiveRideBottomSheet(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Share, contentDescription = "Share SOS", tint = PureBlack, modifier = Modifier.size(17.dp))
                             }
+                        }
+                    }
+                }
+
+                // Multi-App Live Ecosystem Sync Strip (Driver App + Hospital App + Nurse/Doctor App)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    EcosystemStatusChip(
+                        label = "Hospital",
+                        value = session.multiAppSync.reservedBedLabel ?: session.multiAppSync.hospitalStatus,
+                        modifier = Modifier.weight(1f)
+                    )
+                    EcosystemStatusChip(
+                        label = if (session.invoice.includeCriticalDoctor || session.multiAppSync.escalatedMidTrip) "Doctor" else if (session.invoice.includeNurse) "Nurse" else "Driver",
+                        value = when {
+                            session.invoice.includeCriticalDoctor || session.multiAppSync.escalatedMidTrip ->
+                                session.multiAppSync.doctorName ?: session.multiAppSync.doctorStatus
+                            session.invoice.includeNurse ->
+                                session.multiAppSync.nurseName ?: session.multiAppSync.nurseStatus
+                            else -> session.multiAppSync.driverStatus
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Life-Critical Mid-Trip Doctor Escalation (if user didn't book Doctor initially)
+                if (!session.invoice.includeCriticalDoctor && !session.multiAppSync.escalatedMidTrip) {
+                    Surface(
+                        color = FieldGrey,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, PureBlack),
+                        modifier = Modifier.fillMaxWidth().clickable { onEscalateDoctor() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.MedicalServices, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Patient Uncontrollable? Escalate Doctor Now",
+                                    color = PureBlack,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text("SOS", color = PureBlack, fontSize = 10.5.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -1527,5 +1638,24 @@ private fun openExternalNavigation(context: Context, lat: Double, lon: Double) {
     } catch (_: Exception) {
         val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon"))
         context.startActivity(fallback)
+    }
+}
+
+@Composable
+private fun EcosystemStatusChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = SoftGreyBg,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, HairlineGrey),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Text(label.uppercase(), color = MidGrey, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text(value, color = PureBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

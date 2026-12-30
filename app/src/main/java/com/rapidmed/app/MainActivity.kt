@@ -38,6 +38,7 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BackendApiClient.initialize(this)
         enableHighRefreshRate()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -55,9 +56,6 @@ class MainActivity : ComponentActivity() {
         enableHighRefreshRate()
     }
 
-    /**
-     * Unlocks 120Hz (or highest supported refresh rate) matching the device's native display resolution.
-     */
     private fun enableHighRefreshRate() {
         try {
             val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -83,7 +81,6 @@ class MainActivity : ComponentActivity() {
                 window.attributes = params
             }
         } catch (_: Exception) {
-            // Safe fallback on 60Hz or restricted OEM devices
         }
     }
 }
@@ -99,6 +96,15 @@ fun RapidMedAppRoot() {
             onVerifiedComplete = { user ->
                 LocalStorage.saveUser(context, user)
                 verifiedUser = user
+                scope.launch {
+                    BackendApiClient.verifyOtpAndRegister(
+                        context = context,
+                        fullName = user.fullName,
+                        phone = user.phoneNumber,
+                        otp = "1234",
+                        upiMandateLinked = user.upiMandateLinked
+                    )
+                }
             }
         )
         return
@@ -109,12 +115,9 @@ fun RapidMedAppRoot() {
     var isVoiceEnabled by remember { mutableStateOf(voiceEngine.isEnabled()) }
     val isVoiceSpeaking by voiceEngine.isSpeaking.collectAsState()
 
-    DisposableEffect(Unit) {
-        onDispose {
-            voiceEngine.shutdown()
-            LiveActivityNotificationHelper.cancel(context)
-        }
-    }
+    // Server Config & Offline Outbox State
+    var serverConfig by remember { mutableStateOf(LocalStorage.loadServerConfig(context)) }
+    var outboxCount by remember { mutableIntStateOf(BackendApiClient.pendingOutboxCount(context)) }
 
     // 120Hz Smooth HorizontalPager paired with SlideableNavBar
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
@@ -127,7 +130,10 @@ fun RapidMedAppRoot() {
 
     // Core App State
     var selectedCity by remember { mutableStateOf(RapidMedRepository.cities.first()) }
+    var liveHospitals by remember(selectedCity.name) { mutableStateOf(selectedCity.hospitals) }
+    val effectiveCity = remember(selectedCity, liveHospitals) { selectedCity.copy(hospitals = liveHospitals) }
     var selectedHospital by remember(selectedCity.name) { mutableStateOf(selectedCity.hospitals.first()) }
+
     var planUsage by remember { mutableStateOf(LocalStorage.loadPlanUsage(context)) }
     val activePlan = remember(planUsage.activePlanId) { RapidMedRepository.findPlan(planUsage.activePlanId) }
 
@@ -155,14 +161,134 @@ fun RapidMedAppRoot() {
         )
     }
 
-    // Lifted Active Ride & Live Telemetry State (persists across all 4 tabs!)
-    var rideSession by remember { mutableStateOf<ActiveRideSession?>(null) }
+    // Auto-flush offline outbox & refresh live hospitals from Hospital Command App
+    LaunchedEffect(selectedCity.name, serverConfig.useLiveBackend, serverConfig.baseUrl) {
+        if (serverConfig.useLiveBackend) {
+            val flushed = BackendApiClient.flushOfflineOutbox(context)
+            outboxCount = BackendApiClient.pendingOutboxCount(context)
+            if (flushed > 0) {
+                showIslandNotice("Server Synced", "$flushed queued updates delivered", "SYNC")
+            }
+            val fetched = BackendApiClient.fetchLiveCityHospitals(selectedCity.name, selectedCity.hospitals)
+            liveHospitals = fetched
+            if (fetched.none { it.id == selectedHospital.id } && fetched.isNotEmpty()) {
+                selectedHospital = fetched.first()
+            }
+        } else {
+            liveHospitals = selectedCity.hospitals
+        }
+    }
+
+    // Lifted Active Ride & Live Telemetry State (Auto-restores after process death!)
+    var rideSession by remember { mutableStateOf(LocalStorage.loadActiveRideSession(context)) }
     var activeNavRoute by remember { mutableStateOf<RouteResult?>(null) }
     var liveAmbulanceCoord by remember { mutableStateOf<LatLngPoint?>(null) }
     var liveMetrics by remember { mutableStateOf(LiveTripMetrics()) }
 
-    // 1. Live Route Progression Loop (Moves ambulance smoothly + updates Speed, Distance & Traffic)
-    LaunchedEffect(rideSession?.invoice?.bookingId, rideSession?.phase) {
+    // Persist active emergency trip continuously so a phone kill never loses a live rescue
+    LaunchedEffect(rideSession) {
+        LocalStorage.saveActiveRideSession(context, rideSession)
+    }
+
+    // Real-Time Multi-App WebSocket Bridge (Driver App + Hospital App + Nurse/Doctor App)
+    val dispatchSocket = remember {
+        RealtimeDispatchSocket { event ->
+            scope.launch {
+                val current = rideSession ?: return@launch
+                when (event) {
+                    is EcosystemDispatchEvent.ConnectionChanged -> {
+                        rideSession = current.copy(
+                            multiAppSync = current.multiAppSync.copy(socketConnected = event.connected)
+                        )
+                    }
+
+                    is EcosystemDispatchEvent.DriverAccepted -> {
+                        liveAmbulanceCoord = event.location
+                        rideSession = current.copy(
+                            phase = if (current.phase == TripPhase.SEARCHING) TripPhase.ARRIVING_TO_PICKUP else current.phase,
+                            driverName = event.driverName,
+                            driverPhone = event.driverPhone,
+                            driverRating = event.driverRating,
+                            invoice = current.invoice.copy(vehiclePlate = event.vehiclePlate),
+                            multiAppSync = current.multiAppSync.copy(driverStatus = "En Route")
+                        )
+                        showIslandNotice("Driver Assigned", "${event.driverName} • ${event.vehiclePlate}", "DRIVER")
+                    }
+
+                    is EcosystemDispatchEvent.DriverLocationUpdate -> {
+                        liveAmbulanceCoord = event.location
+                        liveMetrics = liveMetrics.copy(
+                            remainingMins = event.remainingMins,
+                            remainingMeters = event.remainingMeters,
+                            speedKmh = event.speedKmh,
+                            trafficLevel = event.trafficLevel,
+                            currentInstruction = event.instruction,
+                            turnDirection = event.direction
+                        )
+                    }
+
+                    is EcosystemDispatchEvent.HospitalAck -> {
+                        rideSession = current.copy(
+                            multiAppSync = current.multiAppSync.copy(
+                                hospitalStatus = event.status,
+                                reservedBedLabel = event.reservedBed,
+                                receivingDoctorName = event.receivingDoctor
+                            )
+                        )
+                        showIslandNotice(
+                            "Hospital Confirmed",
+                            event.reservedBed ?: event.status,
+                            "HOSPITAL"
+                        )
+                    }
+
+                    is EcosystemDispatchEvent.NurseUpdate -> {
+                        rideSession = current.copy(
+                            multiAppSync = current.multiAppSync.copy(
+                                nurseName = event.nurseName,
+                                nurseStatus = event.status
+                            )
+                        )
+                    }
+
+                    is EcosystemDispatchEvent.DoctorUpdate -> {
+                        rideSession = current.copy(
+                            multiAppSync = current.multiAppSync.copy(
+                                doctorName = event.doctorName,
+                                doctorStatus = event.status
+                            )
+                        )
+                        showIslandNotice("Doctor Dispatched", "${event.doctorName} • ${event.status}", "DOCTOR")
+                    }
+
+                    is EcosystemDispatchEvent.PhaseChanged -> {
+                        rideSession = current.copy(phase = event.newPhase)
+                    }
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            dispatchSocket.disconnect()
+            voiceEngine.shutdown()
+            LiveActivityNotificationHelper.cancel(context)
+        }
+    }
+
+    // Connect/Disconnect WebSocket automatically when an active emergency booking exists in Live Server mode
+    LaunchedEffect(rideSession?.invoice?.bookingId, serverConfig.useLiveBackend) {
+        val bookingId = rideSession?.invoice?.bookingId
+        if (bookingId != null && serverConfig.useLiveBackend) {
+            dispatchSocket.connect(bookingId)
+        } else {
+            dispatchSocket.disconnect()
+        }
+    }
+
+    // 1. Live Route Progression & Multi-App Handshake Loop
+    LaunchedEffect(rideSession?.invoice?.bookingId, rideSession?.phase, serverConfig.useLiveBackend) {
         val session = rideSession ?: return@LaunchedEffect
 
         when (session.phase) {
@@ -173,14 +299,31 @@ fun RapidMedAppRoot() {
                     progress = 0.08f,
                     speedKmh = 0,
                     trafficLevel = "Scanning Traffic",
-                    currentInstruction = "Assigning nearest ${session.invoice.ambulanceTitle} unit",
+                    currentInstruction = "Connecting to Driver, Hospital & Crew Apps...",
                     turnDirection = "straight"
                 )
                 voiceEngine.announceSearching(session.invoice.city, session.invoice.ambulanceTitle)
                 LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
-                delay(2400)
-                if (rideSession?.invoice?.bookingId == session.invoice.bookingId && rideSession?.phase == TripPhase.SEARCHING) {
-                    rideSession = session.copy(phase = TripPhase.ARRIVING_TO_PICKUP)
+
+                if (!serverConfig.useLiveBackend) {
+                    delay(2400)
+                    val cur = rideSession ?: return@LaunchedEffect
+                    if (cur.invoice.bookingId == session.invoice.bookingId && cur.phase == TripPhase.SEARCHING) {
+                        val bedTag = if (cur.invoice.includePriorityBed) "Priority Bed #2" else "Emergency Bay Ready"
+                        rideSession = cur.copy(
+                            phase = TripPhase.ARRIVING_TO_PICKUP,
+                            multiAppSync = cur.multiAppSync.copy(
+                                driverStatus = "En Route",
+                                hospitalStatus = "Hospital Ready",
+                                reservedBedLabel = bedTag,
+                                receivingDoctorName = "Dr. A. Debnath",
+                                nurseStatus = if (cur.invoice.includeNurse) "On Board" else "Not Requested",
+                                nurseName = if (cur.invoice.includeNurse) "Sr. Nurse P. Devi" else null,
+                                doctorStatus = if (cur.invoice.includeCriticalDoctor) "Riding On Board" else "Not Requested",
+                                doctorName = if (cur.invoice.includeCriticalDoctor) "Dr. R. Choudhury" else null
+                            )
+                        )
+                    }
                 }
             }
 
@@ -197,34 +340,39 @@ fun RapidMedAppRoot() {
                     hasDoctor = session.invoice.includeCriticalDoctor
                 )
 
-                val pts = route.points
-                if (pts.isNotEmpty()) {
-                    // Pace route cleanly so users can experience real 30-second periodic radio & traffic updates
-                    val stepDelayMs = (65000L / pts.size.coerceAtLeast(1)).coerceIn(850L, 2600L)
-                    for (i in pts.indices) {
-                        val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
-                        liveAmbulanceCoord = pts[i]
-                        val remMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
-                        val traffic = TrafficAnalyzer.analyze(route, remMeters, frac)
-                        val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
-                        val stepObj = route.steps.getOrNull(stepIdx)
+                // In Sandbox mode, smoothly simulate the Driver App GPS along the real OSRM road route
+                if (!serverConfig.useLiveBackend) {
+                    val pts = route.points
+                    if (pts.isNotEmpty()) {
+                        val stepDelayMs = (65000L / pts.size.coerceAtLeast(1)).coerceIn(850L, 2600L)
+                        for (i in pts.indices) {
+                            val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
+                            liveAmbulanceCoord = pts[i]
+                            val remMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
+                            val traffic = TrafficAnalyzer.analyze(route, remMeters, frac)
+                            val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
+                            val stepObj = route.steps.getOrNull(stepIdx)
 
-                        liveMetrics = LiveTripMetrics(
-                            remainingMins = traffic.adjustedEtaMins,
-                            remainingMeters = remMeters,
-                            progress = frac,
-                            speedKmh = traffic.speedKmh,
-                            trafficLevel = traffic.trafficLevel,
-                            currentInstruction = stepObj?.instruction ?: "Navigating fastest route to pickup",
-                            turnDirection = stepObj?.direction ?: "straight"
-                        )
+                            liveMetrics = LiveTripMetrics(
+                                remainingMins = traffic.adjustedEtaMins,
+                                remainingMeters = remMeters,
+                                progress = frac,
+                                speedKmh = traffic.speedKmh,
+                                trafficLevel = traffic.trafficLevel,
+                                currentInstruction = stepObj?.instruction ?: "Navigating fastest route to pickup",
+                                turnDirection = stepObj?.direction ?: "straight"
+                            )
 
-                        if (i % 3 == 0 || i == pts.lastIndex) {
-                            LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                            if (i % 3 == 0 || i == pts.lastIndex) {
+                                LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                            }
+                            delay(stepDelayMs)
                         }
-                        delay(stepDelayMs)
+                        rideSession = rideSession?.let {
+                            it.copy(multiAppSync = it.multiAppSync.copy(driverStatus = "On Scene"))
+                        }
+                        voiceEngine.announceArrivedAtPickup(session.boardingPin)
                     }
-                    voiceEngine.announceArrivedAtPickup(session.boardingPin)
                 }
             }
 
@@ -239,34 +387,42 @@ fun RapidMedAppRoot() {
                     hasPriorityBed = session.invoice.includePriorityBed
                 )
 
-                val pts = route.points
-                if (pts.isNotEmpty()) {
-                    val stepDelayMs = (75000L / pts.size.coerceAtLeast(1)).coerceIn(850L, 2600L)
-                    for (i in pts.indices) {
-                        val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
-                        liveAmbulanceCoord = pts[i]
-                        val remMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
-                        val traffic = TrafficAnalyzer.analyze(route, remMeters, frac)
-                        val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
-                        val stepObj = route.steps.getOrNull(stepIdx)
+                if (!serverConfig.useLiveBackend) {
+                    val pts = route.points
+                    if (pts.isNotEmpty()) {
+                        val stepDelayMs = (75000L / pts.size.coerceAtLeast(1)).coerceIn(850L, 2600L)
+                        for (i in pts.indices) {
+                            val frac = i.toFloat() / (pts.lastIndex.coerceAtLeast(1))
+                            liveAmbulanceCoord = pts[i]
+                            val remMeters = (route.totalDistanceMeters * (1f - frac)).roundToInt()
+                            val traffic = TrafficAnalyzer.analyze(route, remMeters, frac)
+                            val stepIdx = (frac * (route.steps.size - 1)).roundToInt().coerceIn(0, (route.steps.size - 1).coerceAtLeast(0))
+                            val stepObj = route.steps.getOrNull(stepIdx)
 
-                        liveMetrics = LiveTripMetrics(
-                            remainingMins = traffic.adjustedEtaMins,
-                            remainingMeters = remMeters,
-                            progress = frac,
-                            speedKmh = traffic.speedKmh,
-                            trafficLevel = traffic.trafficLevel,
-                            currentInstruction = stepObj?.instruction ?: "Proceeding to ${session.invoice.hospitalName}",
-                            turnDirection = stepObj?.direction ?: "straight"
-                        )
+                            liveMetrics = LiveTripMetrics(
+                                remainingMins = traffic.adjustedEtaMins,
+                                remainingMeters = remMeters,
+                                progress = frac,
+                                speedKmh = traffic.speedKmh,
+                                trafficLevel = traffic.trafficLevel,
+                                currentInstruction = stepObj?.instruction ?: "Proceeding to ${session.invoice.hospitalName}",
+                                turnDirection = stepObj?.direction ?: "straight"
+                            )
 
-                        if (i % 3 == 0 || i == pts.lastIndex) {
-                            LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                            if (i % 3 == 0 || i == pts.lastIndex) {
+                                LiveActivityNotificationHelper.updateLiveTripNotification(context, session, liveMetrics)
+                            }
+                            delay(stepDelayMs)
                         }
-                        delay(stepDelayMs)
-                    }
-                    if (rideSession?.invoice?.bookingId == session.invoice.bookingId) {
-                        rideSession = session.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
+                        if (rideSession?.invoice?.bookingId == session.invoice.bookingId) {
+                            rideSession = rideSession?.copy(
+                                phase = TripPhase.ARRIVED_AT_HOSPITAL,
+                                multiAppSync = rideSession!!.multiAppSync.copy(
+                                    driverStatus = "Handover Complete",
+                                    hospitalStatus = "Patient Admitted"
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -289,7 +445,7 @@ fun RapidMedAppRoot() {
         }
     }
 
-    // 2. DEDICATED 30-SECOND LOCATION & TRAFFIC VOICE TELEMETRY LOOP
+    // 2. DEDICATED 30-SECOND LOCATION, TRAFFIC & MULTI-APP PING LOOP
     LaunchedEffect(rideSession?.invoice?.bookingId, rideSession?.phase) {
         val session = rideSession ?: return@LaunchedEffect
         if (session.phase != TripPhase.ARRIVING_TO_PICKUP && session.phase != TripPhase.EN_ROUTE_TO_HOSPITAL) {
@@ -297,13 +453,20 @@ fun RapidMedAppRoot() {
         }
 
         while (true) {
-            delay(30_000L) // Exact 30-second interval!
+            delay(30_000L)
             val currentSession = rideSession ?: break
             if (currentSession.phase != TripPhase.ARRIVING_TO_PICKUP &&
                 currentSession.phase != TripPhase.EN_ROUTE_TO_HOSPITAL
             ) {
                 break
             }
+
+            // Broadcast patient GPS ping to Driver & Hospital Apps over WebSocket
+            dispatchSocket.sendPatientLocationPing(
+                currentSession.pickupCoord.lat,
+                currentSession.pickupCoord.lon
+            )
+
             val route = activeNavRoute ?: continue
             val remM = liveMetrics.remainingMeters
             if (remM <= 60) continue
@@ -333,7 +496,6 @@ fun RapidMedAppRoot() {
         }
     ) { innerPadding ->
         Box(modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()).fillMaxSize()) {
-            // Smooth 120Hz HorizontalPager (Map keeps free street panning; swipe freely across Hospitals / Pass / Account, or slide on the bottom bar!)
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = pagerState.currentPage != 0,
@@ -343,7 +505,7 @@ fun RapidMedAppRoot() {
                 when (page) {
                     0 -> MapDispatchScreen(
                         verifiedUser = verifiedUser!!,
-                        selectedCity = selectedCity,
+                        selectedCity = effectiveCity,
                         selectedHospital = selectedHospital,
                         activePlan = activePlan,
                         planUsage = planUsage,
@@ -358,7 +520,7 @@ fun RapidMedAppRoot() {
                         includePriorityBed = includePriorityBed,
                         onTogglePriorityBed = { includePriorityBed = it },
                         onOpenAccountBills = { navigateToTab(3) },
-                        onStartRideDispatch = { newInvoice, pricing, pickupCoord, hospCoord ->
+                        onStartRideDispatch = { newInvoice, pricing, triageSeverity, pickupCoord, hospCoord ->
                             val updatedInvoices = listOf(newInvoice) + invoices
                             invoices = updatedInvoices
                             LocalStorage.saveInvoices(context, updatedInvoices)
@@ -373,32 +535,112 @@ fun RapidMedAppRoot() {
                             LocalStorage.savePlanUsage(context, nextUsage)
 
                             val startAmb = LatLngPoint(pickupCoord.lat + 0.0075, pickupCoord.lon - 0.0055)
-                            rideSession = ActiveRideSession(
+                            val newSession = ActiveRideSession(
                                 invoice = newInvoice,
                                 phase = TripPhase.SEARCHING,
+                                triageSeverity = triageSeverity,
                                 boardingPin = "${(1000..9999).random()}",
                                 driverName = "R. Ahmed • Paramedic Crew",
                                 driverRating = "4.9",
                                 driverPhone = SupportConfig.EMERGENCY_DISPATCH_PHONE,
                                 pickupCoord = pickupCoord,
                                 hospitalCoord = hospCoord,
-                                ambulanceStartCoord = startAmb
+                                ambulanceStartCoord = startAmb,
+                                multiAppSync = MultiAppSyncState(
+                                    driverStatus = "Matching Driver App...",
+                                    hospitalStatus = "Alerting Hospital Desk...",
+                                    nurseStatus = if (newInvoice.includeNurse) "Assigning Nurse..." else "Not Requested",
+                                    doctorStatus = if (newInvoice.includeCriticalDoctor) "Dispatching MD..." else "Not Requested"
+                                )
                             )
+                            rideSession = newSession
 
                             scope.launch {
-                                BackendApiClient.syncDispatchInvoice(verifiedUser!!, newInvoice)
+                                BackendApiClient.createEmergencyDispatch(
+                                    context = context,
+                                    user = verifiedUser!!,
+                                    medicalId = medicalId,
+                                    familyMembers = familyMembers,
+                                    session = newSession
+                                )
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
                             }
                         },
+                        onEscalateDoctorMidTrip = {
+                            val current = rideSession ?: return@MapDispatchScreen
+                            val docFee = activePlan.limits.doctorMemberRate
+                            val updatedInv = current.invoice.copy(
+                                includeCriticalDoctor = true,
+                                doctorCharge = docFee,
+                                totalAmount = current.invoice.totalAmount + docFee
+                            )
+                            val updatedInvoices = invoices.map { if (it.invoiceId == updatedInv.invoiceId) updatedInv else it }
+                            invoices = updatedInvoices
+                            LocalStorage.saveInvoices(context, updatedInvoices)
+
+                            rideSession = current.copy(
+                                invoice = updatedInv,
+                                triageSeverity = TriageSeverity.CRITICAL,
+                                multiAppSync = current.multiAppSync.copy(
+                                    doctorName = "Dr. R. Choudhury (MD)",
+                                    doctorStatus = "Intercepting (Code Red)",
+                                    hospitalStatus = "Trauma Team Standby",
+                                    escalatedMidTrip = true
+                                )
+                            )
+                            voiceEngine.announceMidTripDoctorEscalation(current.invoice.hospitalName)
+                            showIslandNotice("Doctor Escalated", "MD Physician dispatched (+₹$docFee)", "CODE RED")
+
+                            scope.launch {
+                                val pt = liveAmbulanceCoord ?: current.pickupCoord
+                                BackendApiClient.escalateDoctorMidTrip(
+                                    context = context,
+                                    user = verifiedUser!!,
+                                    bookingId = current.invoice.bookingId,
+                                    currentLat = pt.lat,
+                                    currentLon = pt.lon,
+                                    doctorFeeInr = docFee
+                                )
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
+                            }
+                        },
+                        onTriggerSosPanic = { pt ->
+                            scope.launch {
+                                BackendApiClient.sendEmergencySosBeacon(
+                                    context = context,
+                                    user = verifiedUser!!,
+                                    bookingId = rideSession?.invoice?.bookingId,
+                                    lat = pt.lat,
+                                    lon = pt.lon
+                                )
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
+                            }
+                            showIslandNotice("SOS Alert Sent", "Live GPS shared with Crew & Family", "SOS")
+                        },
                         onStartHospitalLeg = {
-                            rideSession = rideSession?.copy(phase = TripPhase.EN_ROUTE_TO_HOSPITAL)
+                            rideSession = rideSession?.let {
+                                it.copy(
+                                    phase = TripPhase.EN_ROUTE_TO_HOSPITAL,
+                                    multiAppSync = it.multiAppSync.copy(driverStatus = "Heading to Hospital")
+                                )
+                            }
                         },
                         onCompleteHandover = {
-                            rideSession = rideSession?.copy(phase = TripPhase.ARRIVED_AT_HOSPITAL)
+                            rideSession = rideSession?.let {
+                                it.copy(
+                                    phase = TripPhase.ARRIVED_AT_HOSPITAL,
+                                    multiAppSync = it.multiAppSync.copy(
+                                        driverStatus = "Handover Complete",
+                                        hospitalStatus = "Patient Admitted"
+                                    )
+                                )
+                            }
                         },
                         onCloseRideSession = {
                             rideSession = null
                             activeNavRoute = null
                             liveAmbulanceCoord = null
+                            dispatchSocket.disconnect()
                             voiceEngine.stop()
                             LiveActivityNotificationHelper.cancel(context)
                         },
@@ -406,7 +648,7 @@ fun RapidMedAppRoot() {
                     )
 
                     1 -> HospitalsScreen(
-                        selectedCity = selectedCity,
+                        selectedCity = effectiveCity,
                         onBookToHospital = { hospital, withPriorityBed ->
                             selectedHospital = hospital
                             includePriorityBed = withPriorityBed
@@ -467,12 +709,14 @@ fun RapidMedAppRoot() {
 
                             scope.launch {
                                 BackendApiClient.syncMembershipCheckout(
+                                    context,
                                     verifiedUser!!,
                                     plan,
                                     tenure,
                                     paymentMethod,
                                     amountPaid
                                 )
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
                             }
                         },
                         onSwitchToFree = {
@@ -493,6 +737,10 @@ fun RapidMedAppRoot() {
                             medicalId = updatedId
                             LocalStorage.saveMedicalId(context, updatedId)
                             showIslandNotice("Medical ID Updated", "Blood Group: ${updatedId.bloodGroup}", "SAVED")
+                            scope.launch {
+                                BackendApiClient.syncMedicalProfile(context, verifiedUser!!, updatedId)
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
+                            }
                         },
                         activePlan = activePlan,
                         familyMembers = familyMembers,
@@ -510,21 +758,49 @@ fun RapidMedAppRoot() {
                                 "${member.fullName} (${member.relation} • ${member.bloodGroup})",
                                 "FAMILY"
                             )
+                            scope.launch {
+                                BackendApiClient.syncFamilyRoster(context, verifiedUser!!, updated)
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
+                            }
                         },
                         onRemoveFamilyMember = { memberId ->
                             val updated = familyMembers.filterNot { it.id == memberId }
                             familyMembers = updated
                             LocalStorage.saveFamilyMembers(context, updated)
                             showIslandNotice("Member Removed", "Family coverage slot freed", "FAMILY")
+                            scope.launch {
+                                BackendApiClient.syncFamilyRoster(context, verifiedUser!!, updated)
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
+                            }
                         },
                         onOpenPassTab = { navigateToTab(2) },
+                        serverConfig = serverConfig,
+                        pendingOutboxCount = outboxCount,
+                        onSaveServerConfig = { newCfg ->
+                            serverConfig = newCfg
+                            BackendConfig.applyFrom(newCfg)
+                            LocalStorage.saveServerConfig(context, newCfg)
+                            showIslandNotice(
+                                if (newCfg.useLiveBackend) "Live Server Enabled" else "Sandbox Mode Active",
+                                newCfg.baseUrl,
+                                "SERVER"
+                            )
+                        },
+                        onFlushOutbox = {
+                            scope.launch {
+                                val count = BackendApiClient.flushOfflineOutbox(context)
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
+                                showIslandNotice("Sync Retry Complete", "$count items synced • $outboxCount left", "SYNC")
+                            }
+                        },
                         invoices = invoices,
                         onPayInvoice = { invId ->
                             val updated = invoices.map { if (it.invoiceId == invId) it.copy(isPaid = true) else it }
                             invoices = updated
                             LocalStorage.saveInvoices(context, updated)
                             scope.launch {
-                                BackendApiClient.syncInvoiceSettlement(verifiedUser!!, invId)
+                                BackendApiClient.syncInvoiceSettlement(context, verifiedUser!!, invId)
+                                outboxCount = BackendApiClient.pendingOutboxCount(context)
                             }
                             showIslandNotice("Invoice Settled", "Bill $invId marked paid • PDF updated", "PAID")
                         },
@@ -533,7 +809,7 @@ fun RapidMedAppRoot() {
                 }
             }
 
-            // GLOBAL iOS-STYLE DYNAMIC ISLAND NOTIFICATION BUBBLE (Live across ALL 4 tabs!)
+            // GLOBAL iOS-STYLE DYNAMIC ISLAND NOTIFICATION BUBBLE
             IosDynamicIslandBubble(
                 rideSession = rideSession,
                 metrics = liveMetrics,

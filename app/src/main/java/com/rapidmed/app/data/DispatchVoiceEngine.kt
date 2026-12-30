@@ -494,6 +494,13 @@ class DispatchVoiceEngine(context: Context) {
         )
     }
 
+
+    fun announceMidTripDoctorEscalation(hospitalName: String) {
+        speakDispatch(
+            "Priority override. Code red escalation confirmed. Patient marked uncontrollable. Nearest emergency physician dispatched to intercept and $hospitalName trauma team placed on immediate standby."
+        )
+    }
+
     fun announceArrivedAtHospital(hospitalName: String, totalAmount: Int) {
         speakDispatch(
             "Unit arrived at $hospitalName. Medical handover complete. Your twenty-four hour post-pay bill for rupees $totalAmount is ready."

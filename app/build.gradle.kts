@@ -12,8 +12,8 @@ android {
         applicationId = "com.rapidmed.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "11.0.0"
+        versionCode = 12
+        versionName = "12.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -62,4 +62,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

@@ -185,13 +185,15 @@ enum class TripPhase {
 data class ActiveRideSession(
     val invoice: PostPayInvoice,
     val phase: TripPhase,
+    val triageSeverity: TriageSeverity = TriageSeverity.URGENT,
     val boardingPin: String,
     val driverName: String,
     val driverRating: String,
     val driverPhone: String,
     val pickupCoord: LatLngPoint,
     val hospitalCoord: LatLngPoint,
-    val ambulanceStartCoord: LatLngPoint
+    val ambulanceStartCoord: LatLngPoint,
+    val multiAppSync: MultiAppSyncState = MultiAppSyncState()
 )
 
 @Immutable
@@ -246,4 +248,43 @@ data class LiveTripMetrics(
     val trafficLevel: String = "Light Traffic",
     val currentInstruction: String = "Navigating fastest emergency route",
     val turnDirection: String = "straight"
+)
+
+enum class AppRole(val code: String) {
+    PATIENT("PATIENT"),
+    DRIVER("DRIVER"),
+    HOSPITAL("HOSPITAL"),
+    NURSE("NURSE"),
+    DOCTOR("DOCTOR")
+}
+
+enum class TriageSeverity(
+    val label: String,
+    val code: String,
+    val crewBrief: String
+) {
+    STANDARD("Standard", "STANDARD", "Stable transport"),
+    URGENT("Urgent", "URGENT", "Priority emergency"),
+    CRITICAL("Critical", "CRITICAL", "Life-threatening • Code 3 Max")
+}
+
+@Immutable
+data class MultiAppSyncState(
+    val driverStatus: String = "Matching Driver App...",
+    val hospitalStatus: String = "Pre-alerting Hospital Desk...",
+    val reservedBedLabel: String? = null,
+    val receivingDoctorName: String? = null,
+    val nurseStatus: String = "Not Requested",
+    val nurseName: String? = null,
+    val doctorStatus: String = "Not Requested",
+    val doctorName: String? = null,
+    val socketConnected: Boolean = false,
+    val escalatedMidTrip: Boolean = false
+)
+
+@Immutable
+data class ServerEndpointConfig(
+    val useLiveBackend: Boolean = false,
+    val baseUrl: String = "https://api.rapidmed.in/v1",
+    val wsBaseUrl: String = "wss://api.rapidmed.in/v1"
 )

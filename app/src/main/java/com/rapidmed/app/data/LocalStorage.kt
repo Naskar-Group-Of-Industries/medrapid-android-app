@@ -12,6 +12,10 @@ object LocalStorage {
     private const val KEY_MED_ID = "emergency_medical_id"
     private const val KEY_VOICE_ENABLED = "gta_voice_enabled"
     private const val KEY_FAMILY_MEMBERS = "covered_family_members_v11"
+    private const val KEY_AUTH_TOKEN = "auth_jwt_token_v12"
+    private const val KEY_SERVER_CFG = "server_endpoint_cfg_v12"
+    private const val KEY_ACTIVE_TRIP = "active_ride_session_v12"
+    private const val KEY_OUTBOX_QUEUE = "sync_outbox_queue_v12"
 
     fun saveUser(context: Context, user: VerifiedUser) {
         val json = JSONObject().apply {
@@ -243,5 +247,176 @@ object LocalStorage {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun saveAuthToken(context: Context, token: String?) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        if (token.isNullOrBlank()) prefs.remove(KEY_AUTH_TOKEN) else prefs.putString(KEY_AUTH_TOKEN, token)
+        prefs.apply()
+    }
+
+    fun loadAuthToken(context: Context): String? {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_AUTH_TOKEN, null)
+    }
+
+    fun saveServerConfig(context: Context, cfg: ServerEndpointConfig) {
+        val json = JSONObject().apply {
+            put("useLiveBackend", cfg.useLiveBackend)
+            put("baseUrl", cfg.baseUrl)
+            put("wsBaseUrl", cfg.wsBaseUrl)
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SERVER_CFG, json.toString())
+            .apply()
+    }
+
+    fun loadServerConfig(context: Context): ServerEndpointConfig {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SERVER_CFG, null) ?: return ServerEndpointConfig()
+        return try {
+            val j = JSONObject(raw)
+            ServerEndpointConfig(
+                useLiveBackend = j.optBoolean("useLiveBackend", false),
+                baseUrl = j.optString("baseUrl", "https://api.rapidmed.in/v1"),
+                wsBaseUrl = j.optString("wsBaseUrl", "wss://api.rapidmed.in/v1")
+            )
+        } catch (_: Exception) {
+            ServerEndpointConfig()
+        }
+    }
+
+    fun saveActiveRideSession(context: Context, session: ActiveRideSession?) {
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        if (session == null || session.phase == TripPhase.IDLE) {
+            editor.remove(KEY_ACTIVE_TRIP).apply()
+            return
+        }
+        val inv = session.invoice
+        val json = JSONObject().apply {
+            put("phase", session.phase.name)
+            put("triageSeverity", session.triageSeverity.name)
+            put("boardingPin", session.boardingPin)
+            put("driverName", session.driverName)
+            put("driverRating", session.driverRating)
+            put("driverPhone", session.driverPhone)
+            put("pickupLat", session.pickupCoord.lat)
+            put("pickupLon", session.pickupCoord.lon)
+            put("hospLat", session.hospitalCoord.lat)
+            put("hospLon", session.hospitalCoord.lon)
+            put("ambLat", session.ambulanceStartCoord.lat)
+            put("ambLon", session.ambulanceStartCoord.lon)
+            put("driverStatus", session.multiAppSync.driverStatus)
+            put("hospitalStatus", session.multiAppSync.hospitalStatus)
+            put("reservedBedLabel", session.multiAppSync.reservedBedLabel ?: "")
+            put("receivingDoctorName", session.multiAppSync.receivingDoctorName ?: "")
+            put("nurseStatus", session.multiAppSync.nurseStatus)
+            put("nurseName", session.multiAppSync.nurseName ?: "")
+            put("doctorStatus", session.multiAppSync.doctorStatus)
+            put("doctorName", session.multiAppSync.doctorName ?: "")
+            put("escalatedMidTrip", session.multiAppSync.escalatedMidTrip)
+            put("invoiceId", inv.invoiceId)
+            put("bookingId", inv.bookingId)
+            put("invoiceType", inv.invoiceType)
+            put("createdAt", inv.createdAt)
+            put("patientLabel", inv.patientLabel)
+            put("city", inv.city)
+            put("pickup", inv.pickup)
+            put("hospitalName", inv.hospitalName)
+            put("ambulanceTitle", inv.ambulanceTitle)
+            put("vehiclePlate", inv.vehiclePlate)
+            put("originalBaseFare", inv.originalBaseFare)
+            put("ambulanceDiscount", inv.ambulanceDiscount)
+            put("discountLabel", inv.discountLabel)
+            put("includeNurse", inv.includeNurse)
+            put("nurseCharge", inv.nurseCharge)
+            put("includePriorityBed", inv.includePriorityBed)
+            put("priorityBedCharge", inv.priorityBedCharge)
+            put("includeCriticalDoctor", inv.includeCriticalDoctor)
+            put("doctorCharge", inv.doctorCharge)
+            put("planName", inv.planName)
+            put("totalAmount", inv.totalAmount)
+            put("dueWindowHours", inv.dueWindowHours)
+            put("isPaid", inv.isPaid)
+        }
+        editor.putString(KEY_ACTIVE_TRIP, json.toString()).apply()
+    }
+
+    fun loadActiveRideSession(context: Context): ActiveRideSession? {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_TRIP, null) ?: return null
+        return try {
+            val j = JSONObject(raw)
+            val phase = TripPhase.valueOf(j.optString("phase", "ARRIVING_TO_PICKUP"))
+            val severity = try {
+                TriageSeverity.valueOf(j.optString("triageSeverity", "URGENT"))
+            } catch (_: Exception) {
+                TriageSeverity.URGENT
+            }
+            val inv = PostPayInvoice(
+                invoiceId = j.getString("invoiceId"),
+                bookingId = j.getString("bookingId"),
+                invoiceType = j.optString("invoiceType", "DISPATCH"),
+                createdAt = j.optString("createdAt", "Today"),
+                patientLabel = j.optString("patientLabel", "Self"),
+                city = j.getString("city"),
+                pickup = j.optString("pickup", ""),
+                hospitalName = j.getString("hospitalName"),
+                ambulanceTitle = j.getString("ambulanceTitle"),
+                vehiclePlate = j.optString("vehiclePlate", ""),
+                originalBaseFare = j.optInt("originalBaseFare", 0),
+                ambulanceDiscount = j.optInt("ambulanceDiscount", 0),
+                discountLabel = j.optString("discountLabel", ""),
+                includeNurse = j.optBoolean("includeNurse", false),
+                nurseCharge = j.optInt("nurseCharge", 0),
+                includePriorityBed = j.optBoolean("includePriorityBed", false),
+                priorityBedCharge = j.optInt("priorityBedCharge", 0),
+                includeCriticalDoctor = j.optBoolean("includeCriticalDoctor", false),
+                doctorCharge = j.optInt("doctorCharge", 0),
+                planName = j.optString("planName", "Rapid Free"),
+                totalAmount = j.optInt("totalAmount", 0),
+                dueWindowHours = j.optInt("dueWindowHours", 24),
+                isPaid = j.optBoolean("isPaid", false)
+            )
+            ActiveRideSession(
+                invoice = inv,
+                phase = phase,
+                triageSeverity = severity,
+                boardingPin = j.optString("boardingPin", "1234"),
+                driverName = j.optString("driverName", "R. Ahmed • Paramedic Crew"),
+                driverRating = j.optString("driverRating", "4.9"),
+                driverPhone = j.optString("driverPhone", SupportConfig.EMERGENCY_DISPATCH_PHONE),
+                pickupCoord = LatLngPoint(j.getDouble("pickupLat"), j.getDouble("pickupLon")),
+                hospitalCoord = LatLngPoint(j.getDouble("hospLat"), j.getDouble("hospLon")),
+                ambulanceStartCoord = LatLngPoint(j.getDouble("ambLat"), j.getDouble("ambLon")),
+                multiAppSync = MultiAppSyncState(
+                    driverStatus = j.optString("driverStatus", "En Route"),
+                    hospitalStatus = j.optString("hospitalStatus", "Pre-Alerted"),
+                    reservedBedLabel = j.optString("reservedBedLabel").ifBlank { null },
+                    receivingDoctorName = j.optString("receivingDoctorName").ifBlank { null },
+                    nurseStatus = j.optString("nurseStatus", "Not Requested"),
+                    nurseName = j.optString("nurseName").ifBlank { null },
+                    doctorStatus = j.optString("doctorStatus", "Not Requested"),
+                    doctorName = j.optString("doctorName").ifBlank { null },
+                    socketConnected = false,
+                    escalatedMidTrip = j.optBoolean("escalatedMidTrip", false)
+                )
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveOutboxJson(context: Context, rawArrayJson: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_OUTBOX_QUEUE, rawArrayJson)
+            .apply()
+    }
+
+    fun loadOutboxJson(context: Context): String {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_OUTBOX_QUEUE, "[]") ?: "[]"
     }
 }

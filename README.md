@@ -1,19 +1,21 @@
-# RapidMed v11 — Native Android App (120Hz • Realistic Radio • Family Members • Slideable Nav)
+# RapidMed v12 — Production Patient App (4-App Multi-Service Ecosystem Ready)
 
-Minimalist monochrome black, white & grey emergency ambulance dispatch Android app.
+Minimalist monochrome black, white & grey life-critical emergency ambulance dispatch app.
 
-## What's New in v11
-- **Realistic GTA-Style Female Radio Voice (Real-Time DSP Bandpass Audio Pipeline)**:
-  - Synthesizes high-quality female speech via `TextToSpeech.synthesizeToFile(...)` and processes the raw PCM through a 320–3300 Hz VHF radio bandpass filter, soft-clipping radio compressor, subtle carrier bed noise, and dual-tone tactical PTT squelch via `AudioTrack`.
-- **Every-30-Seconds Live Location & Traffic Telemetry**:
-  - Dedicated `TrafficAnalyzer` evaluates vehicle speed (km/h), free-flow road speed, time-of-day congestion, and remaining distance every 30 seconds, updating both the UI and speaking live radio updates on distance, speed, traffic, and ETA.
-  - Refreshes user GPS location cleanly every 30 seconds.
-- **Fixed Blank Map Callout Bubble**:
-  - Disabled OSMDroid's default `Polyline` `BasicInfoWindow`, routed polyline taps directly to map enlarge/minimize, and suppressed all marker info windows.
-- **Plan-Based Covered Family Members (Replaced Radio Card in Account)**:
-  - Removed the cluttering Radio card from Account.
-  - Added full plan-enforced **Covered Family Members** management (Name, Relation, Age, Phone, Blood Group, Allergies/Conditions) up to each plan's exact slot limit (0 extra on Free/Lite, +1 on Plus, +3 on Family/Senior Care, +5 on Prime, +7 on Black) + Patient picker on the dispatch sheet.
-- **Slideable Smooth Bottom Navigation Bar + HorizontalPager**:
-  - Drag your thumb directly across the bottom nav bar to slide the indicator pill smoothly across tabs with spring physics and haptic feedback, or swipe pages directly on Hospitals/Pass/Account.
-- **Native 120Hz High-Refresh-Rate Support**:
-  - Requests the display's maximum supported refresh rate mode (`preferredDisplayModeId` & `preferredRefreshRate`) with hardware acceleration and `@Immutable` Compose state.
+## Production Retouch (v12)
+- **100% Backend-Ready Network Stack (`OkHttp 4.12` + `BackendApiClient.kt` + `SyncOutboxQueue.kt`)**:
+  - Full REST integration for OTP auth, live hospital/ICU/doctor sync, emergency dispatch with complete patient Medical ID payload, mid-trip doctor escalation, SOS panic alerts, family sync, membership checkout, and 24-hour invoice settlement.
+  - Idempotency keys (`Idempotency-Key`) + exponential backoff retries + persistent **Offline Sync Outbox** so zero life-critical requests are ever dropped on weak cellular networks.
+  - Runtime Server Config & Health Checker accessible directly inside Account -> **Server Connection** (switch between Sandbox and your live staging/production server URL without rebuilding the APK).
+- **Real-Time Multi-App WebSocket Bridge (`RealtimeDispatchSocket.kt` + `EcosystemContract.kt`)**:
+  - Shared event protocol engineered to connect seamlessly with 3–4 companion apps:
+    1. **RapidMed Patient App** (`PATIENT`) — this app
+    2. **RapidMed Driver & Fleet App** (`DRIVER`) — live GPS stream, trip accept, 4-digit PIN boarding verification
+    3. **RapidMed Hospital Command App** (`HOSPITAL`) — live ICU/doctor status, ER pre-alert acknowledgment, reserved bed assignment, handover & co-billing
+    4. **RapidMed Clinical Crew App** (`NURSE` & `DOCTOR`) — on-board nurse assignment, critical uncontrollable-patient doctor escalation, live patient Medical ID viewer
+  - Includes a **Live Multi-App Crew Sync Strip** on active trips showing real-time confirmation status across Driver, Hospital Desk, Nurse, and Doctor apps.
+- **Life-Critical Safety Completeness**:
+  - **Triage Urgency Selector (`Standard` | `Urgent` | `Critical`)** sent to Driver, Hospital, and Clinical Crew apps before arrival.
+  - **Mid-Trip Critical Doctor Escalation** if a patient worsens while waiting or en route.
+  - **Active Trip Crash/Kill Recovery**: Ongoing emergencies persist locally and resume automatically if the app restarts.
+  - **112 / 108 National Emergency Fail-Safe** always 1 tap away if private network/fleet is unreachable.
