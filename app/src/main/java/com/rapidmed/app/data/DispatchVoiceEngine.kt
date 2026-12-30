@@ -11,27 +11,47 @@ import android.speech.tts.Voice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * GTA-Style Female Emergency Dispatch Radio Engine.
- * Combines a synthesized tactical radio PTT chirp/squelch (via AudioTrack PCM)
- * with a female-tuned Android TextToSpeech dispatcher cadence.
+ * Realistic GTA-Style Tactical Female Dispatch Radio Engine.
+ *
+ * Instead of dry robotic TTS output, this engine:
+ * 1. Selects the highest-quality neural female voice available on Android.
+ * 2. Renders speech to PCM WAV via TextToSpeech.synthesizeToFile().
+ * 3. Processes the audio through a real-time VHF EMS Radio DSP Chain:
+ *    - 320 Hz High-Pass + 3200 Hz Low-Pass biquad bandpass filter
+ *    - Soft-clipping radio preamp saturation (tanh) & automatic gain leveling
+ *    - Subtle live radio carrier bed noise + Motorola/GTA PTT chirp & closing squelch
+ * 4. Plays processed studio-realistic dispatch radio through AudioTrack.
  */
 class DispatchVoiceEngine(context: Context) {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val playbackMutex = Mutex()
+    private val synthWaiters = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
     private var tts: TextToSpeech? = null
+    @Volatile
+    private var activeTrack: AudioTrack? = null
     @Volatile
     private var isReady: Boolean = false
     @Volatile
@@ -49,7 +69,7 @@ class DispatchVoiceEngine(context: Context) {
         try {
             tts = TextToSpeech(appContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    configureFemaleDispatchVoice()
+                    configureRealisticFemaleVoice()
                     isReady = true
                 }
             }
@@ -58,17 +78,17 @@ class DispatchVoiceEngine(context: Context) {
         }
     }
 
-    private fun configureFemaleDispatchVoice() {
+    private fun configureRealisticFemaleVoice() {
         val engine = tts ?: return
         try {
             engine.language = Locale.US
-            // GTA female dispatch cadence: crisp, calm, slightly authoritative
-            engine.setSpeechRate(1.06f)
-            engine.setPitch(1.09f)
+            // Natural calm female dispatch pacing (not sped-up robotic)
+            engine.setSpeechRate(0.98f)
+            engine.setPitch(1.04f)
 
             val voices = engine.voices
             if (!voices.isNullOrEmpty()) {
-                val chosen = selectBestFemaleVoice(voices)
+                val chosen = selectBestNeuralFemaleVoice(voices)
                 if (chosen != null) {
                     engine.voice = chosen
                 }
@@ -76,66 +96,78 @@ class DispatchVoiceEngine(context: Context) {
 
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    _isSpeaking.value = true
+                    if (utteranceId != null && !synthWaiters.containsKey(utteranceId)) {
+                        _isSpeaking.value = true
+                    }
                 }
 
                 override fun onDone(utteranceId: String?) {
-                    scope.launch {
-                        playRadioSquelch(isStart = false)
-                        delay(120)
-                        _isSpeaking.value = false
+                    if (utteranceId != null) {
+                        val deferred = synthWaiters.remove(utteranceId)
+                        if (deferred != null) {
+                            deferred.complete(true)
+                            return
+                        }
                     }
+                    _isSpeaking.value = false
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
+                    if (utteranceId != null) {
+                        synthWaiters.remove(utteranceId)?.complete(false)
+                    }
                     _isSpeaking.value = false
                 }
 
                 override fun onError(utteranceId: String?, errorCode: Int) {
+                    if (utteranceId != null) {
+                        synthWaiters.remove(utteranceId)?.complete(false)
+                    }
                     _isSpeaking.value = false
                 }
             })
         } catch (_: Exception) {
-            // Keep default engine configuration
+            // Keep safe defaults
         }
     }
 
-    private fun selectBestFemaleVoice(voices: Set<Voice>): Voice? {
+    private fun selectBestNeuralFemaleVoice(voices: Set<Voice>): Voice? {
         val englishVoices = voices.filter {
             it.locale != null && it.locale.language.equals("en", ignoreCase = true)
         }
         if (englishVoices.isEmpty()) return null
 
-        // Preferred Google Android female English voice IDs (US / UK / IN)
-        val preferredTokens = listOf(
-            "en-us-x-sfg",
+        // Prioritize realistic Neural / Studio Google female voices first
+        val femalePriorityTokens = listOf(
             "en-us-x-tpf",
             "en-us-x-iob",
+            "en-us-x-sfg",
             "en-us-x-tpc",
             "en-gb-x-gba",
             "en-gb-x-rjs",
+            "en-au-x-afa",
             "en-in-x-ena",
             "en-in-x-enc",
             "female"
         )
 
-        for (token in preferredTokens) {
-            val match = englishVoices.firstOrNull { v ->
-                v.name.contains(token, ignoreCase = true) && !v.isNetworkConnectionRequired
-            } ?: englishVoices.firstOrNull { v ->
-                v.name.contains(token, ignoreCase = true)
+        // Sort highest quality voices first (QUALITY_VERY_HIGH = 500, QUALITY_HIGH = 400)
+        val sortedByQuality = englishVoices.sortedWith(
+            compareByDescending<Voice> { it.quality }
+                .thenBy { it.latency }
+        )
+
+        for (token in femalePriorityTokens) {
+            val match = sortedByQuality.firstOrNull { v ->
+                v.name.contains(token, ignoreCase = true) && !v.name.contains("male", ignoreCase = true)
             }
             if (match != null) return match
         }
 
-        // Fallback to any non-male local US English voice
-        return englishVoices.firstOrNull { v ->
-            v.locale.country.equals("US", ignoreCase = true) &&
-                !v.name.contains("male", ignoreCase = true) &&
-                !v.isNetworkConnectionRequired
-        } ?: englishVoices.firstOrNull { !it.isNetworkConnectionRequired }
-            ?: englishVoices.firstOrNull()
+        return sortedByQuality.firstOrNull { v ->
+            v.locale.country.equals("US", ignoreCase = true) && !v.name.contains("male", ignoreCase = true)
+        } ?: sortedByQuality.firstOrNull()
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -153,69 +185,287 @@ class DispatchVoiceEngine(context: Context) {
         _lastTranscript.value = message
         if (!voiceEnabled || !isReady) return
 
-        scope.launch {
-            try {
-                if (interrupt) {
-                    tts?.stop()
-                }
-                _isSpeaking.value = true
-                playRadioSquelch(isStart = true)
-                delay(70)
+        if (interrupt) {
+            stopCurrentTrack()
+        }
 
-                val params = Bundle().apply {
-                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        scope.launch {
+            playbackMutex.withLock {
+                if (!voiceEnabled || !isReady) return@withLock
+                _isSpeaking.value = true
+                val wavFile = File(appContext.cacheDir, "rm_radio_${System.currentTimeMillis()}.wav")
+                try {
+                    val synthOk = synthesizeSpeechToFile(message, wavFile)
+                    if (synthOk && wavFile.exists() && wavFile.length() > 128) {
+                        val processed = processWavThroughRadioDsp(wavFile)
+                        if (processed != null) {
+                            playProcessedRadioPcm(processed.first, processed.second)
+                            return@withLock
+                        }
+                    }
+                    // Safe fallback if OEM blocks synthesizeToFile
+                    fallbackDirectSpeak(message)
+                } catch (_: Exception) {
+                    fallbackDirectSpeak(message)
+                } finally {
+                    try {
+                        wavFile.delete()
+                    } catch (_: Exception) {
+                    }
+                    _isSpeaking.value = false
                 }
-                val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                val uttId = "rapidmed_dispatch_${System.currentTimeMillis()}"
-                tts?.speak(message, mode, params, uttId)
-            } catch (_: Exception) {
-                _isSpeaking.value = false
             }
+        }
+    }
+
+    private suspend fun synthesizeSpeechToFile(message: String, targetFile: File): Boolean {
+        val engine = tts ?: return false
+        val uttId = "synth_${System.nanoTime()}"
+        val waiter = CompletableDeferred<Boolean>()
+        synthWaiters[uttId] = waiter
+
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        val res = engine.synthesizeToFile(message, params, targetFile, uttId)
+        if (res != TextToSpeech.SUCCESS) {
+            synthWaiters.remove(uttId)
+            return false
+        }
+        return withTimeoutOrNull(7500L) { waiter.await() } ?: false
+    }
+
+    private fun fallbackDirectSpeak(message: String) {
+        try {
+            val engine = tts ?: return
+            val params = Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            engine.speak(message, TextToSpeech.QUEUE_FLUSH, params, "direct_${System.nanoTime()}")
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Parses WAV PCM and runs a real VHF EMS Dispatch Radio DSP chain:
+     * Pre-Chirp + (320Hz..3200Hz Bandpass -> Warm Radio Saturation -> Carrier Bed) + Post-Squelch
+     */
+    private fun processWavThroughRadioDsp(wavFile: File): Pair<ShortArray, Int>? {
+        val bytes = wavFile.readBytes()
+        if (bytes.size < 44) return null
+
+        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        // Parse RIFF/WAVE chunks robustly
+        var sampleRate = 22050
+        var channels = 1
+        var bitsPerSample = 16
+        var dataOffset = -1
+        var dataSize = 0
+
+        var pos = 12
+        while (pos + 8 <= bytes.size) {
+            val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
+            val chunkSize = bb.getInt(pos + 4)
+            if (chunkId == "fmt " && pos + 24 <= bytes.size) {
+                channels = bb.getShort(pos + 10).toInt().coerceAtLeast(1)
+                sampleRate = bb.getInt(pos + 12).coerceIn(8000, 48000)
+                bitsPerSample = bb.getShort(pos + 22).toInt()
+            } else if (chunkId == "data") {
+                dataOffset = pos + 8
+                dataSize = chunkSize.coerceAtMost(bytes.size - dataOffset)
+                break
+            }
+            val advance = 8 + chunkSize + (chunkSize and 1)
+            if (advance <= 0) break
+            pos += advance
+        }
+
+        if (dataOffset < 0 || dataSize <= 0 || bitsPerSample != 16) return null
+
+        val totalFrames = dataSize / (2 * channels)
+        if (totalFrames <= 0) return null
+
+        val monoFloat = FloatArray(totalFrames)
+        var byteIdx = dataOffset
+        for (i in 0 until totalFrames) {
+            var sum = 0f
+            for (ch in 0 until channels) {
+                if (byteIdx + 1 < bytes.size) {
+                    val sample = bb.getShort(byteIdx).toFloat() / 32768f
+                    sum += sample
+                    byteIdx += 2
+                }
+            }
+            monoFloat[i] = sum / channels
+        }
+
+        // Biquad High-Pass @ 320 Hz (removes booming bass -> crisp radio voice)
+        val hp = BiquadFilter.highPass(sampleRate.toDouble(), 320.0, 0.707)
+        // Biquad Low-Pass @ 3150 Hz (classic tactical dispatch radio bandwidth)
+        val lp = BiquadFilter.lowPass(sampleRate.toDouble(), 3150.0, 0.85)
+        // Mid-presence boost @ 1650 Hz (+4.5 dB for clear GTA dispatcher articulation)
+        val midBoost = BiquadFilter.peakingEq(sampleRate.toDouble(), 1650.0, 1.2, 4.5)
+
+        val preChirpSamples = (sampleRate * 0.13).toInt()
+        val postSquelchSamples = (sampleRate * 0.09).toInt()
+        val out = ShortArray(preChirpSamples + totalFrames + postSquelchSamples)
+
+        // 1. Pre-transmission GTA/Motorola dual-tone PTT chirp + brief static open
+        for (i in 0 until preChirpSamples) {
+            val t = i.toDouble() / sampleRate
+            val env = fadeEnvelope(i, preChirpSamples, 60)
+            val s = if (i < preChirpSamples * 0.52) {
+                (sin(2.0 * PI * 1240.0 * t) * 0.55 + sin(2.0 * PI * 1680.0 * t) * 0.35) * 0.24 * env
+            } else {
+                Random.nextDouble(-1.0, 1.0) * 0.055 * env
+            }
+            out[i] = floatToShort(s.toFloat())
+        }
+
+        // 2. Filtered, compressed female dispatcher speech + ultra-subtle VHF carrier bed
+        var noiseLp = 0.0
+        for (i in 0 until totalFrames) {
+            val x = monoFloat[i].toDouble()
+            val y1 = hp.process(x)
+            val y2 = lp.process(y1)
+            val y3 = midBoost.process(y2)
+            // Soft radio saturation & loudness leveling
+            val driven = tanh(y3 * 2.25) * 0.82
+            // Filtered soft radio carrier hiss
+            val white = Random.nextDouble(-1.0, 1.0)
+            noiseLp = noiseLp * 0.82 + white * 0.18
+            val carrierBed = noiseLp * 0.011
+            out[preChirpSamples + i] = floatToShort((driven + carrierBed).toFloat())
+        }
+
+        // 3. Closing radio squelch tail ("ksh-chk")
+        val tailStart = preChirpSamples + totalFrames
+        for (i in 0 until postSquelchSamples) {
+            val t = i.toDouble() / sampleRate
+            val env = fadeEnvelope(i, postSquelchSamples, 40)
+            val click = sin(2.0 * PI * 860.0 * t) * 0.16 + Random.nextDouble(-1.0, 1.0) * 0.085
+            out[tailStart + i] = floatToShort((click * env).toFloat())
+        }
+
+        return out to sampleRate
+    }
+
+    private fun playProcessedRadioPcm(pcm: ShortArray, sampleRate: Int) {
+        if (!voiceEnabled) return
+        val byteLen = pcm.size * 2
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf.coerceAtLeast(8192))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        activeTrack = track
+        try {
+            track.play()
+            var offset = 0
+            val chunkSize = 2048
+            while (offset < pcm.size && voiceEnabled && activeTrack === track) {
+                val count = (pcm.size - offset).coerceAtMost(chunkSize)
+                val written = track.write(pcm, offset, count)
+                if (written <= 0) break
+                offset += written
+            }
+            // Allow audio buffer to drain cleanly
+            val drainMs = ((minBuf.toDouble() / (sampleRate * 2.0)) * 1000.0).toLong().coerceIn(80L, 260L)
+            Thread.sleep(drainMs)
+        } catch (_: Exception) {
+        } finally {
+            try {
+                if (activeTrack === track) activeTrack = null
+                track.stop()
+                track.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun stopCurrentTrack() {
+        val t = activeTrack
+        activeTrack = null
+        try {
+            t?.pause()
+            t?.flush()
+            t?.stop()
+            t?.release()
+        } catch (_: Exception) {
         }
     }
 
     fun replayLast() {
         val line = lastAnnouncement.ifBlank {
-            "Central dispatch online. All RapidMed emergency units standing by, code three ready."
+            "Central dispatch online. RapidMed emergency ambulance units standing by, code three ready."
         }
         speakDispatch(line, interrupt = true)
     }
 
-    fun testRadioCheck() {
-        speakDispatch(
-            "Attention all units. RapidMed central dispatch is online. Code three ambulance and medical crew standing by on your frequency.",
-            interrupt = true
-        )
-    }
-
-    // ===== GTA-STYLE EMERGENCY CALLOUT GENERATORS =====
+    // ===== GTA-STYLE FEMALE DISPATCH RADIO CALLOUTS =====
 
     fun announceSearching(city: String, unitTitle: String) {
         speakDispatch(
-            "All units, stand by. Code three medical emergency logged in $city. Locating nearest $unitTitle ambulance."
+            "Attention all units. Code three medical emergency in $city. Assigning nearest $unitTitle ambulance."
         )
     }
 
     fun announceUnitDispatched(
         vehiclePlate: String,
         unitTitle: String,
-        etaMins: Int,
+        distanceMeters: Int,
+        trafficReport: TrafficReport,
         hasNurse: Boolean,
         hasDoctor: Boolean
     ) {
         val cleanPlate = vehiclePlate.replace("-", " ")
-        val crewAdd = buildString {
+        val distStr = TrafficAnalyzer.formatSpokenDistance(distanceMeters)
+        val crewNote = buildString {
             if (hasNurse) append(" Special on-board nurse confirmed.")
-            if (hasDoctor) append(" Critical emergency physician riding with unit.")
+            if (hasDoctor) append(" Critical emergency doctor on board.")
         }
         speakDispatch(
-            "Dispatch confirmed. $unitTitle unit $cleanPlate is on the way, code three. Estimated arrival, $etaMins minutes.$crewAdd"
+            "Dispatch confirmed. $unitTitle unit $cleanPlate is en route, $distStr away. Moving at ${trafficReport.speedKmh} kilometers per hour in ${trafficReport.spokenTrafficDesc}. Estimated arrival, ${trafficReport.adjustedEtaMins} minutes.$crewNote"
         )
     }
 
-    fun announceHalfwayPickup(remainingMins: Int) {
+    /**
+     * Called automatically every 30 seconds during live ambulance tracking.
+     * Reports live distance, current speed, analyzed road traffic, and updated ETA.
+     */
+    fun announcePeriodicTelemetryUpdate(
+        isHeadingToHospital: Boolean,
+        destinationLabel: String,
+        remainingMeters: Int,
+        trafficReport: TrafficReport
+    ) {
+        val distStr = TrafficAnalyzer.formatSpokenDistance(remainingMeters)
+        val targetPhrase = if (isHeadingToHospital) {
+            "to $destinationLabel"
+        } else {
+            "from your pickup location"
+        }
         speakDispatch(
-            "Dispatch update. Ambulance unit is halfway to pickup. Estimated arrival, $remainingMins minutes. Keep patient calm and ready.",
+            "Thirty second dispatch update. Ambulance is $distStr $targetPhrase, traveling at ${trafficReport.speedKmh} kilometers per hour through ${trafficReport.spokenTrafficDesc}. Updated arrival time, ${trafficReport.adjustedEtaMins} minutes.",
             interrupt = false
         )
     }
@@ -223,33 +473,35 @@ class DispatchVoiceEngine(context: Context) {
     fun announceArrivedAtPickup(pin: String) {
         val spacedPin = pin.toCharArray().joinToString(" ")
         speakDispatch(
-            "Unit on scene at pickup location. Confirm four-digit start pin, $spacedPin, with paramedic crew."
+            "Unit on scene at pickup. Confirm four-digit start pin, $spacedPin, with paramedic crew."
         )
     }
 
-    fun announceEnRouteHospital(hospitalName: String, hasPriorityBed: Boolean) {
+    fun announceEnRouteHospital(
+        hospitalName: String,
+        distanceMeters: Int,
+        trafficReport: TrafficReport,
+        hasPriorityBed: Boolean
+    ) {
+        val distStr = TrafficAnalyzer.formatSpokenDistance(distanceMeters)
         val bedLine = if (hasPriorityBed) {
             " Priority hospital admission bed is locked and waiting."
         } else {
-            " Hospital emergency desk has been pre-alerted."
+            " Hospital emergency reception has been alerted."
         }
         speakDispatch(
-            "Patient on board. Proceeding code three to $hospitalName.$bedLine"
+            "Patient on board. Proceeding code three to $hospitalName, $distStr ahead. Average speed ${trafficReport.speedKmh} kilometers per hour in ${trafficReport.spokenTrafficDesc}. Estimated arrival, ${trafficReport.adjustedEtaMins} minutes.$bedLine"
         )
-    }
-
-    fun announceTurnGuidance(instruction: String) {
-        if (instruction.isBlank() || instruction.contains("Arriving", ignoreCase = true)) return
-        speakDispatch("Dispatch navigation. $instruction.", interrupt = false)
     }
 
     fun announceArrivedAtHospital(hospitalName: String, totalAmount: Int) {
         speakDispatch(
-            "Unit has arrived at $hospitalName. Medical handover complete. Twenty-four hour post-pay bill for rupees $totalAmount is ready."
+            "Unit arrived at $hospitalName. Medical handover complete. Your twenty-four hour post-pay bill for rupees $totalAmount is ready."
         )
     }
 
     fun stop() {
+        stopCurrentTrack()
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -258,87 +510,86 @@ class DispatchVoiceEngine(context: Context) {
     }
 
     fun shutdown() {
+        stop()
         try {
-            tts?.stop()
             tts?.shutdown()
         } catch (_: Exception) {
         }
         tts = null
         isReady = false
-        _isSpeaking.value = false
     }
 
-    /**
-     * Synthesizes a subtle GTA police/EMS tactical radio PTT beep + static squelch click.
-     * Pure PCM audio — zero external assets required.
-     */
-    private fun playRadioSquelch(isStart: Boolean) {
-        val sampleRate = 16000
-        val durationMs = if (isStart) 115 else 65
-        val numSamples = (sampleRate * durationMs) / 1000
-        val pcm = ShortArray(numSamples)
+    private fun fadeEnvelope(i: Int, total: Int, edge: Int): Double {
+        return when {
+            i < edge -> i.toDouble() / edge
+            i > total - edge -> ((total - i).coerceAtLeast(0)).toDouble() / edge
+            else -> 1.0
+        }
+    }
 
-        for (i in 0 until numSamples) {
-            val t = i.toDouble() / sampleRate
-            val env = when {
-                i < 80 -> i / 80.0
-                i > numSamples - 120 -> ((numSamples - i).coerceAtLeast(0)) / 120.0
-                else -> 1.0
-            }
-            val sample = if (isStart) {
-                if (i < numSamples * 0.55) {
-                    // Crisp dual-tone tactical radio chirp
-                    val tone = sin(2.0 * PI * 1320.0 * t) * 0.55 + sin(2.0 * PI * 1760.0 * t) * 0.35
-                    tone * 0.22 * env
-                } else {
-                    // Subtle static burst ("kshh")
-                    (Random.nextDouble(-1.0, 1.0)) * 0.08 * env
-                }
-            } else {
-                // Short closing squelch tail ("chk")
-                val click = sin(2.0 * PI * 920.0 * t) * 0.25
-                val staticNoise = Random.nextDouble(-1.0, 1.0) * 0.11
-                (click + staticNoise) * env
-            }
-            pcm[i] = (sample * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    private fun floatToShort(v: Float): Short {
+        return (v.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+    }
+
+    private class BiquadFilter(
+        private val b0: Double,
+        private val b1: Double,
+        private val b2: Double,
+        private val a1: Double,
+        private val a2: Double
+    ) {
+        private var z1 = 0.0
+        private var z2 = 0.0
+
+        fun process(input: Double): Double {
+            val out = b0 * input + z1
+            z1 = b1 * input - a1 * out + z2
+            z2 = b2 * input - a2 * out
+            return out
         }
 
-        var track: AudioTrack? = null
-        try {
-            val minBuf = AudioTrack.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(numSamples * 2)
-
-            track = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
+        companion object {
+            fun highPass(fs: Double, fc: Double, q: Double): BiquadFilter {
+                val w0 = 2.0 * PI * fc / fs
+                val alpha = sin(w0) / (2.0 * q)
+                val c = cos(w0)
+                val a0 = 1.0 + alpha
+                return BiquadFilter(
+                    b0 = ((1.0 + c) / 2.0) / a0,
+                    b1 = (-(1.0 + c)) / a0,
+                    b2 = ((1.0 + c) / 2.0) / a0,
+                    a1 = (-2.0 * c) / a0,
+                    a2 = (1.0 - alpha) / a0
                 )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(minBuf)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
+            }
 
-            track.write(pcm, 0, pcm.size)
-            track.play()
-            Thread.sleep(durationMs.toLong() + 15L)
-        } catch (_: Exception) {
-            // Silently ignore if audio focus unavailable
-        } finally {
-            try {
-                track?.stop()
-                track?.release()
-            } catch (_: Exception) {
+            fun lowPass(fs: Double, fc: Double, q: Double): BiquadFilter {
+                val w0 = 2.0 * PI * fc / fs
+                val alpha = sin(w0) / (2.0 * q)
+                val c = cos(w0)
+                val a0 = 1.0 + alpha
+                return BiquadFilter(
+                    b0 = ((1.0 - c) / 2.0) / a0,
+                    b1 = (1.0 - c) / a0,
+                    b2 = ((1.0 - c) / 2.0) / a0,
+                    a1 = (-2.0 * c) / a0,
+                    a2 = (1.0 - alpha) / a0
+                )
+            }
+
+            fun peakingEq(fs: Double, fc: Double, q: Double, gainDb: Double): BiquadFilter {
+                val a = Math.pow(10.0, gainDb / 40.0)
+                val w0 = 2.0 * PI * fc / fs
+                val alpha = sin(w0) / (2.0 * q)
+                val c = cos(w0)
+                val a0 = 1.0 + alpha / a
+                return BiquadFilter(
+                    b0 = (1.0 + alpha * a) / a0,
+                    b1 = (-2.0 * c) / a0,
+                    b2 = (1.0 - alpha * a) / a0,
+                    a1 = (-2.0 * c) / a0,
+                    a2 = (1.0 - alpha / a) / a0
+                )
             }
         }
     }

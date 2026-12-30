@@ -25,6 +25,7 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 import java.io.File
 
 @Composable
@@ -173,14 +174,20 @@ fun LiveStreetMapView(
 
             if (lastOverlaySignature != overlaySignature) {
                 lastOverlaySignature = overlaySignature
+                InfoWindow.closeAllInfoWindowsOn(view)
                 view.overlays.removeAll { it !== mapEventsOverlay }
 
                 // 1. Road Route Polyline
                 if (routePoints.size >= 2) {
                     val geoPts = routePoints.map { GeoPoint(it.lat, it.lon) }
 
-                    val haloLine = Polyline(view).apply {
+                    val haloLine = Polyline().apply {
                         setPoints(geoPts)
+                        setInfoWindow(null)
+                        setOnClickListener { _, _, _ ->
+                            if (!currentPickMode) currentTapCallback()
+                            true
+                        }
                         outlinePaint.color = android.graphics.Color.argb(46, 0, 0, 0)
                         outlinePaint.strokeWidth = 18f
                         outlinePaint.strokeCap = Paint.Cap.ROUND
@@ -188,8 +195,13 @@ fun LiveStreetMapView(
                     }
                     view.overlays.add(haloLine)
 
-                    val mainLine = Polyline(view).apply {
+                    val mainLine = Polyline().apply {
                         setPoints(geoPts)
+                        setInfoWindow(null)
+                        setOnClickListener { _, _, _ ->
+                            if (!currentPickMode) currentTapCallback()
+                            true
+                        }
                         outlinePaint.color = android.graphics.Color.parseColor("#0A0A0A")
                         outlinePaint.strokeWidth = 10f
                         outlinePaint.strokeCap = Paint.Cap.ROUND
@@ -206,6 +218,7 @@ fun LiveStreetMapView(
                         icon = userGpsIcon
                         title = "Your Exact Location"
                         setInfoWindow(null)
+                        setOnMarkerClickListener { _, _ -> true }
                     }
                     view.overlays.add(userDot)
                 }
@@ -218,6 +231,7 @@ fun LiveStreetMapView(
                         icon = pickupIcon
                         title = "Pickup Point"
                         setInfoWindow(null)
+                        setOnMarkerClickListener { _, _ -> true }
                     }
                     view.overlays.add(pickupMarker)
                 }
@@ -229,6 +243,7 @@ fun LiveStreetMapView(
                     icon = hospitalIcon
                     title = hospitalLabel
                     setInfoWindow(null)
+                        setOnMarkerClickListener { _, _ -> true }
                 }
                 view.overlays.add(hospitalMarker)
 
@@ -240,6 +255,7 @@ fun LiveStreetMapView(
                         icon = liveAmbIcon
                         title = "Assigned RapidMed Unit"
                         setInfoWindow(null)
+                        setOnMarkerClickListener { _, _ -> true }
                     }
                     view.overlays.add(liveMarker)
                 } else {
@@ -249,6 +265,7 @@ fun LiveStreetMapView(
                             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                             icon = ambIcon
                             setInfoWindow(null)
+                        setOnMarkerClickListener { _, _ -> true }
                         }
                         view.overlays.add(m)
                     }

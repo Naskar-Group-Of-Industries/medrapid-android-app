@@ -11,9 +11,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -22,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,12 +40,11 @@ fun AccountBillsScreen(
     medicalId: EmergencyMedicalId,
     onSaveMedicalId: (EmergencyMedicalId) -> Unit,
     activePlan: MembershipPlan,
+    familyMembers: List<FamilyMember>,
+    onAddOrUpdateFamilyMember: (FamilyMember) -> Unit,
+    onRemoveFamilyMember: (String) -> Unit,
+    onOpenPassTab: () -> Unit,
     invoices: List<PostPayInvoice>,
-    isVoiceEnabled: Boolean,
-    isVoiceSpeaking: Boolean,
-    lastVoiceLine: String,
-    onToggleVoice: (Boolean) -> Unit,
-    onTestVoiceRadio: () -> Unit,
     onPayInvoice: (String) -> Unit,
     onShowIslandNotice: (String, String, String) -> Unit
 ) {
@@ -51,6 +55,13 @@ fun AccountBillsScreen(
     var showEditMedIdDialog by remember { mutableStateOf(false) }
     var exportingInvoiceId by remember { mutableStateOf<String?>(null) }
 
+    // Family Member Add/Edit Dialog state
+    var showFamilyDialog by remember { mutableStateOf(false) }
+    var editingMember by remember { mutableStateOf<FamilyMember?>(null) }
+
+    val maxExtraSlots = activePlan.maxAdditionalFamilyMembers
+    val canAddMoreFamily = familyMembers.size < maxExtraSlots
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -60,7 +71,7 @@ fun AccountBillsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "acc_head") {
-            Text("ACCOUNT, MEDICAL ID & BILLS", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("ACCOUNT, FAMILY & BILLS", color = MidGrey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(user.fullName, color = PureBlack, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
         }
 
@@ -88,21 +99,21 @@ fun AccountBillsScreen(
 
                     HorizontalDivider(color = HairlineGrey)
 
-                    InfoLine("Active Plan", activePlan.name)
+                    InfoLine("Active Plan", "${activePlan.name} (${activePlan.coverageLabel})")
                     InfoLine("UPI AutoPay Safety Backup", if (user.upiMandateLinked) "Active (24h Backup)" else "Not Linked")
                     InfoLine("Backend Sync Mode", if (BackendConfig.USE_LIVE_BACKEND) "Live Server" else "Ready (Local Sandbox)")
                 }
             }
         }
 
-        // GTA-Style Female Dispatch Voice Radio Control Card
-        item(key = "acc_dispatch_radio") {
+        // PLAN-BASED COVERED FAMILY MEMBERS CARD (Replaced Radio Card!)
+        item(key = "acc_family_members") {
             Surface(
                 color = PureWhite,
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, HairlineGrey)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -110,63 +121,200 @@ fun AccountBillsScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Box(
-                                modifier = Modifier.size(38.dp).background(if (isVoiceEnabled) PureBlack else FieldGrey, CircleShape),
+                                modifier = Modifier.size(38.dp).background(PureBlack, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (isVoiceEnabled) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VolumeOff,
-                                    contentDescription = null,
-                                    tint = if (isVoiceEnabled) PureWhite else DarkGrey,
-                                    modifier = Modifier.size(19.dp)
-                                )
+                                Icon(Icons.Rounded.Groups, contentDescription = null, tint = PureWhite, modifier = Modifier.size(20.dp))
                             }
                             Spacer(Modifier.width(10.dp))
                             Column {
-                                Text("Central Dispatch Radio", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("Covered Family Members", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = if (isVoiceSpeaking) "Female dispatcher transmitting..." else "Female tactical voice callouts + radio chirp",
+                                    text = if (maxExtraSlots == 0) {
+                                        "1 Member (Self only on ${activePlan.name})"
+                                    } else {
+                                        "You + ${familyMembers.size} / $maxExtraSlots family slots used"
+                                    },
                                     color = DarkGrey,
                                     fontSize = 11.5.sp
                                 )
                             }
                         }
-                        Switch(
-                            checked = isVoiceEnabled,
-                            onCheckedChange = onToggleVoice,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = PureWhite,
-                                checkedTrackColor = PureBlack,
-                                uncheckedThumbColor = PureWhite,
-                                uncheckedTrackColor = HairlineGrey
+
+                        Surface(color = SoftGreyBg, shape = RoundedCornerShape(999.dp)) {
+                            Text(
+                                text = "${1 + familyMembers.size}/${activePlan.maxMembers}",
+                                color = PureBlack,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
-                        )
+                        }
                     }
 
-                    Surface(color = SoftGreyBg, shape = RoundedCornerShape(12.dp)) {
-                        Text(
-                            text = "\"$lastVoiceLine\"",
-                            color = Charcoal,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.fillMaxWidth().padding(10.dp)
-                        )
-                    }
+                    if (maxExtraSlots == 0) {
+                        Surface(color = SoftGreyBg, shape = RoundedCornerShape(14.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Your current plan (${activePlan.name}) covers 1 person (Self). Upgrade to Rapid Plus or higher to register family members, blood groups, and emergency conditions under one Pass.",
+                                    color = DarkGrey,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                                Button(
+                                    onClick = onOpenPassTab,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Upgrade to Add Family", color = PureWhite, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        if (familyMembers.isEmpty()) {
+                            Surface(color = SoftGreyBg, shape = RoundedCornerShape(14.dp)) {
+                                Text(
+                                    text = "Add up to $maxExtraSlots family members (parents, spouse, children, or caregivers) with their blood group & medical info for instant 1-tap ambulance booking.",
+                                    color = DarkGrey,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp)
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                familyMembers.forEachIndexed { idx, member ->
+                                    val isCoveredByPlan = idx < maxExtraSlots
+                                    Surface(
+                                        color = SoftGreyBg,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, if (isCoveredByPlan) HairlineGrey else PureBlack)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(36.dp).background(PureBlack, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = member.bloodGroup.take(3),
+                                                    color = PureWhite,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Black
+                                                )
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = member.fullName,
+                                                        color = PureBlack,
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Surface(color = PureWhite, shape = RoundedCornerShape(6.dp)) {
+                                                        Text(
+                                                            text = member.relation,
+                                                            color = Charcoal,
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                val details = buildList {
+                                                    if (member.age.isNotBlank()) add("${member.age} yrs")
+                                                    if (member.phoneNumber.isNotBlank()) add(member.phoneNumber)
+                                                }.joinToString(" • ")
+                                                if (details.isNotBlank()) {
+                                                    Text(details, color = DarkGrey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                if (member.medicalConditions.isNotBlank() && member.medicalConditions != "None") {
+                                                    Text(
+                                                        text = "Note: ${member.medicalConditions}",
+                                                        color = Charcoal,
+                                                        fontSize = 10.5.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    editingMember = member
+                                                    showFamilyDialog = true
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Charcoal, modifier = Modifier.size(16.dp))
+                                            }
+                                            IconButton(
+                                                onClick = { onRemoveFamilyMember(member.id) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = DarkGrey, modifier = Modifier.size(17.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
-                    OutlinedButton(
-                        onClick = onTestVoiceRadio,
-                        border = BorderStroke(1.dp, PureBlack),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = PureBlack, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Test Dispatch Voice Radio", color = PureBlack, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    editingMember = null
+                                    showFamilyDialog = true
+                                },
+                                enabled = canAddMoreFamily,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = PureBlack,
+                                    disabledContainerColor = FieldGrey
+                                ),
+                                shape = RoundedCornerShape(13.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PersonAdd,
+                                    contentDescription = null,
+                                    tint = if (canAddMoreFamily) PureWhite else DarkGrey,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (canAddMoreFamily) "Add Family Member" else "Plan Limit Reached ($maxExtraSlots)",
+                                    color = if (canAddMoreFamily) PureWhite else DarkGrey,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+
+                            if (!canAddMoreFamily) {
+                                OutlinedButton(
+                                    onClick = onOpenPassTab,
+                                    border = BorderStroke(1.dp, PureBlack),
+                                    shape = RoundedCornerShape(13.dp)
+                                ) {
+                                    Text("Upgrade", color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Digital Emergency Medical ID
+        // Digital Emergency Medical ID (Primary User)
         item(key = "acc_med_id") {
             Surface(
                 color = PureWhite,
@@ -182,7 +330,7 @@ fun AccountBillsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Badge, contentDescription = null, tint = PureBlack, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Emergency Medical ID", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("My Emergency Medical ID", color = PureBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                         TextButton(onClick = { showEditMedIdDialog = true }) {
                             Text("Edit", color = PureBlack, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
@@ -280,7 +428,7 @@ fun AccountBillsScreen(
                             }
                         }
 
-                        Text("${inv.hospitalName} • ${inv.createdAt}", color = DarkGrey, fontSize = 11.5.sp)
+                        Text("Patient: ${inv.patientLabel} • ${inv.hospitalName}", color = DarkGrey, fontSize = 11.5.sp)
 
                         if (inv.ambulanceDiscount > 0) {
                             Text(
@@ -318,7 +466,11 @@ fun AccountBillsScreen(
                                         scope.launch {
                                             val result = InvoicePdfGenerator.generateAndSavePdf(context, inv, user)
                                             exportingInvoiceId = null
-                                            onShowIslandNotice(if (result.success) "PDF Bill Saved" else "PDF Error", result.message, "PDF")
+                                            onShowIslandNotice(
+                                                if (result.success) "PDF Bill Saved" else "PDF Error",
+                                                result.message,
+                                                "PDF"
+                                            )
                                             if (result.success && result.uri != null) {
                                                 InvoicePdfGenerator.openPdfUri(context, result.uri)
                                             }
@@ -383,7 +535,7 @@ fun AccountBillsScreen(
                         modifier = Modifier.fillMaxWidth().clickable {
                             copyToClipboard(context, SupportConfig.SUPPORT_EMAIL)
                             copiedEmail = true
-                            Toast.makeText(context, "Support email copied", Toast.LENGTH_SHORT).show()
+                            onShowIslandNotice("Email Copied", SupportConfig.SUPPORT_EMAIL, "COPY")
                         }
                     ) {
                         Row(
@@ -448,7 +600,7 @@ fun AccountBillsScreen(
             }
         }
 
-        // Security Notice
+        // Security & Legal Enforcement Policy
         item(key = "acc_policy") {
             Surface(color = FieldGrey, shape = RoundedCornerShape(16.dp)) {
                 Row(
@@ -469,6 +621,18 @@ fun AccountBillsScreen(
                 }
             }
         }
+    }
+
+    // Add / Edit Covered Family Member Dialog
+    if (showFamilyDialog) {
+        FamilyMemberEditorDialog(
+            initial = editingMember,
+            onDismiss = { showFamilyDialog = false },
+            onSave = { saved ->
+                onAddOrUpdateFamilyMember(saved)
+                showFamilyDialog = false
+            }
+        )
     }
 
     if (showEditMedIdDialog) {
@@ -512,6 +676,7 @@ fun AccountBillsScreen(
                         value = contactPhone,
                         onValueChange = { contactPhone = it },
                         label = { Text("SOS Contact Phone") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -544,6 +709,160 @@ fun AccountBillsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun FamilyMemberEditorDialog(
+    initial: FamilyMember?,
+    onDismiss: () -> Unit,
+    onSave: (FamilyMember) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.fullName ?: "") }
+    var relation by remember { mutableStateOf(initial?.relation ?: "Parent") }
+    var age by remember { mutableStateOf(initial?.age ?: "") }
+    var phone by remember { mutableStateOf(initial?.phoneNumber ?: "") }
+    var bloodGroup by remember { mutableStateOf(initial?.bloodGroup?.takeIf { it != "Not Set" } ?: "O+") }
+    var conditions by remember { mutableStateOf(initial?.medicalConditions?.takeIf { it != "None" } ?: "") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val relations = listOf("Parent", "Spouse", "Child", "Sibling", "Senior", "Caregiver")
+    val bloodGroups = listOf("O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PureWhite,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = if (initial == null) "Add Family Member" else "Edit Family Member",
+                color = PureBlack,
+                fontWeight = FontWeight.Black,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; errorMsg = null },
+                    label = { Text("Full Name *") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("RELATION", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(relations) { rel ->
+                        val active = rel == relation
+                        Surface(
+                            color = if (active) PureBlack else SoftGreyBg,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.clickable { relation = rel }
+                        ) {
+                            Text(
+                                text = rel,
+                                color = if (active) PureWhite else PureBlack,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = age,
+                        onValueChange = { if (it.length <= 3) age = it.filter { c -> c.isDigit() } },
+                        label = { Text("Age *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(0.7f)
+                    )
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { if (it.length <= 10) phone = it.filter { c -> c.isDigit() } },
+                        label = { Text("Mobile (10-digit)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.3f)
+                    )
+                }
+
+                Text("BLOOD GROUP", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(bloodGroups) { bg ->
+                        val active = bg == bloodGroup
+                        Surface(
+                            color = if (active) PureBlack else SoftGreyBg,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.clickable { bloodGroup = bg }
+                        ) {
+                            Text(
+                                text = bg,
+                                color = if (active) PureWhite else PureBlack,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = conditions,
+                    onValueChange = { conditions = it },
+                    label = { Text("Medical Conditions / Allergies") },
+                    placeholder = { Text("e.g. Diabetic, Cardiac, Asthma, None") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = PureBlack, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        name.isBlank() -> errorMsg = "Enter family member's full name."
+                        age.isBlank() -> errorMsg = "Enter member's age."
+                        else -> {
+                            onSave(
+                                FamilyMember(
+                                    id = initial?.id ?: "FAM-${System.currentTimeMillis()}",
+                                    fullName = name.trim(),
+                                    relation = relation,
+                                    age = age.trim(),
+                                    phoneNumber = if (phone.length == 10) "+91 $phone" else phone.trim(),
+                                    bloodGroup = bloodGroup,
+                                    medicalConditions = conditions.trim().ifBlank { "None" }
+                                )
+                            )
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = PureBlack),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Save Member", color = PureWhite, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = PureBlack)
+            }
+        }
+    )
 }
 
 @Composable

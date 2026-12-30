@@ -139,8 +139,8 @@ fun IosDynamicIslandBubble(
                                 Text(
                                     text = when (rideSession.phase) {
                                         TripPhase.SEARCHING -> "Code 3 • Tap to expand tracker"
-                                        TripPhase.ARRIVING_TO_PICKUP -> "PIN ${rideSession.boardingPin} • ${metrics.currentInstruction}"
-                                        TripPhase.EN_ROUTE_TO_HOSPITAL -> "Hospital Alerted • ${metrics.currentInstruction}"
+                                        TripPhase.ARRIVING_TO_PICKUP -> "PIN ${rideSession.boardingPin} • ${metrics.speedKmh} km/h • ${metrics.trafficLevel}"
+                                        TripPhase.EN_ROUTE_TO_HOSPITAL -> "${metrics.speedKmh} km/h • ${metrics.trafficLevel} • ${metrics.currentInstruction}"
                                         TripPhase.ARRIVED_AT_HOSPITAL -> "Tap to view summary • ₹${rideSession.invoice.totalAmount}"
                                         else -> ""
                                     },
@@ -228,8 +228,8 @@ fun IosDynamicIslandBubble(
                                         Text(
                                             text = when (rideSession.phase) {
                                                 TripPhase.SEARCHING -> "MATCHING CREW"
-                                                TripPhase.ARRIVING_TO_PICKUP -> "AMBULANCE ON THE WAY • ${formatMetersShort(metrics.remainingMeters)}"
-                                                TripPhase.EN_ROUTE_TO_HOSPITAL -> "EN ROUTE TO HOSPITAL • ${formatMetersShort(metrics.remainingMeters)}"
+                                                TripPhase.ARRIVING_TO_PICKUP -> "ON THE WAY • ${formatMetersShort(metrics.remainingMeters)} • ${metrics.speedKmh} km/h"
+                                                TripPhase.EN_ROUTE_TO_HOSPITAL -> "TO HOSPITAL • ${formatMetersShort(metrics.remainingMeters)} • ${metrics.trafficLevel}"
                                                 TripPhase.ARRIVED_AT_HOSPITAL -> "ARRIVED AT HOSPITAL"
                                                 else -> "RAPIDMED"
                                             },

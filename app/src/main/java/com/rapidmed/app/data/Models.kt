@@ -93,6 +93,7 @@ data class MembershipPlan(
     val id: String,
     val name: String,
     val monthlyPrice: Int,
+    val maxMembers: Int,
     val coverageLabel: String,
     val badge: String?,
     val baseFareDiscountPct: Int,
@@ -101,6 +102,10 @@ data class MembershipPlan(
     val backExtendedFeatures: List<String>,
     val limits: PlanQuotaLimits
 ) {
+    /** Extra family members allowed beyond the primary account holder */
+    val maxAdditionalFamilyMembers: Int
+        get() = (maxMembers - 1).coerceAtLeast(0)
+
     fun priceForTenure(tenure: BillingTenure): Int {
         if (monthlyPrice == 0) return 0
         val gross = monthlyPrice * tenure.months
@@ -113,6 +118,17 @@ data class MembershipPlan(
         return kotlin.math.round(priceForTenure(tenure).toDouble() / tenure.months).toInt()
     }
 }
+
+@Immutable
+data class FamilyMember(
+    val id: String,
+    val fullName: String,
+    val relation: String,
+    val age: String,
+    val phoneNumber: String,
+    val bloodGroup: String,
+    val medicalConditions: String
+)
 
 @Immutable
 data class PlanUsageTracker(
@@ -182,8 +198,9 @@ data class ActiveRideSession(
 data class PostPayInvoice(
     val invoiceId: String,
     val bookingId: String,
-    val invoiceType: String = "DISPATCH", // "DISPATCH" or "MEMBERSHIP"
+    val invoiceType: String = "DISPATCH",
     val createdAt: String,
+    val patientLabel: String = "Self",
     val city: String,
     val pickup: String,
     val hospitalName: String,
@@ -213,10 +230,20 @@ data class IslandBannerNotice(
 )
 
 @Immutable
+data class TrafficReport(
+    val speedKmh: Int,
+    val trafficLevel: String,      // "Clear Roads", "Light Traffic", "Moderate Traffic", "Heavy Traffic"
+    val spokenTrafficDesc: String, // Natural spoken phrasing for radio voice
+    val adjustedEtaMins: Int
+)
+
+@Immutable
 data class LiveTripMetrics(
     val remainingMins: Int = 4,
     val remainingMeters: Int = 0,
     val progress: Float = 0f,
+    val speedKmh: Int = 34,
+    val trafficLevel: String = "Light Traffic",
     val currentInstruction: String = "Navigating fastest emergency route",
     val turnDirection: String = "straight"
 )

@@ -127,7 +127,7 @@ object InvoicePdfGenerator {
             c.drawText(user.fullName, 58f, y + 24f, headingPaint)
             c.drawText("Verified Mobile: ${user.phoneNumber}", 58f, y + 42f, bodyPaint)
             c.drawText("Active Plan: ${invoice.planName}", 58f, y + 60f, bodyPaint)
-            c.drawText("Booking Ref: ${invoice.bookingId}", 58f, y + 78f, bodyPaint)
+            c.drawText("Patient: ${invoice.patientLabel}  |  Ref: ${invoice.bookingId}", 58f, y + 78f, bodyPaint)
 
             c.drawText("SERVICE SUMMARY", 310f, y + 4f, mutedPaint)
             c.drawText(invoice.ambulanceTitle, 310f, y + 24f, headingPaint)

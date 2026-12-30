@@ -51,6 +51,7 @@ fun MapDispatchScreen(
     selectedHospital: Hospital,
     activePlan: MembershipPlan,
     planUsage: PlanUsageTracker,
+    familyMembers: List<FamilyMember>,
     pendingUnpaidCount: Int,
     rideSession: ActiveRideSession?,
     activeNavRoute: RouteResult?,
@@ -99,6 +100,8 @@ fun MapDispatchScreen(
     var showCareModal by remember { mutableStateOf(false) }
     var showHospitalSheet by remember { mutableStateOf(false) }
     var showPickupEditDialog by remember { mutableStateOf(false) }
+    var selectedPatientLabel by remember { mutableStateOf("Self") }
+    var showPatientPicker by remember { mutableStateOf(false) }
 
     var previewRoute by remember { mutableStateOf<RouteResult?>(null) }
 
@@ -567,6 +570,9 @@ fun MapDispatchScreen(
                         CompactUberBookingSheet(
                             pickupAddress = pickupAddress,
                             onEditPickupClick = { showPickupEditDialog = true },
+                            selectedPatientLabel = selectedPatientLabel,
+                            hasCoveredFamily = familyMembers.isNotEmpty(),
+                            onOpenPatientPicker = { showPatientPicker = true },
                             selectedHospital = selectedHospital,
                             onOpenHospitalPicker = { showHospitalSheet = true },
                             selectedFleet = selectedFleet,
@@ -588,6 +594,7 @@ fun MapDispatchScreen(
                                     bookingId = "RM-${(1000..9999).random()}",
                                     invoiceType = "DISPATCH",
                                     createdAt = timestamp,
+                                    patientLabel = selectedPatientLabel,
                                     city = selectedCity.name,
                                     pickup = pickupAddress.ifBlank { selectedCity.samplePickup },
                                     hospitalName = selectedHospital.name,
@@ -758,6 +765,48 @@ fun MapDispatchScreen(
         )
     }
 
+
+    if (showPatientPicker) {
+        AlertDialog(
+            onDismissRequest = { showPatientPicker = false },
+            containerColor = PureWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Select Covered Patient", color = PureBlack, fontWeight = FontWeight.Black, fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val options = listOf("Self (${verifiedUser.fullName})" to "Self") +
+                        familyMembers.take(activePlan.maxAdditionalFamilyMembers).map { m ->
+                            "${m.fullName} (${m.relation} • ${m.bloodGroup})" to "${m.fullName} (${m.relation})"
+                        }
+                    options.forEach { (display, value) ->
+                        val active = selectedPatientLabel == value
+                        Surface(
+                            color = if (active) PureBlack else SoftGreyBg,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedPatientLabel = value
+                                showPatientPicker = false
+                            }
+                        ) {
+                            Text(
+                                text = display,
+                                color = if (active) PureWhite else PureBlack,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPatientPicker = false }) {
+                    Text("Close", color = PureBlack, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     if (showHospitalSheet) {
         AlertDialog(
             onDismissRequest = { showHospitalSheet = false },
@@ -830,12 +879,16 @@ private fun FloatingCircleMapBtn(
 private fun CompactUberBookingSheet(
     pickupAddress: String,
     onEditPickupClick: () -> Unit,
+    selectedPatientLabel: String,
+    hasCoveredFamily: Boolean,
+    onOpenPatientPicker: () -> Unit,
     selectedHospital: Hospital,
     onOpenHospitalPicker: () -> Unit,
     selectedFleet: AmbulanceTier,
     onSelectFleet: (AmbulanceTier) -> Unit,
     activePlan: MembershipPlan,
     planUsage: PlanUsageTracker,
+    familyMembers: List<FamilyMember>,
     livePricing: CalculatedDispatchPricing,
     includeNurse: Boolean,
     onToggleNurse: (Boolean) -> Unit,
@@ -855,6 +908,32 @@ private fun CompactUberBookingSheet(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (hasCoveredFamily) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("DISPATCH FOR", color = MidGrey, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    color = SoftGreyBg,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, HairlineGrey),
+                    modifier = Modifier.clickable { onOpenPatientPicker() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Person, contentDescription = null, tint = PureBlack, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(selectedPatientLabel, color = PureBlack, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = DarkGrey, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+
         Surface(
             color = SoftGreyBg,
             shape = RoundedCornerShape(20.dp),
@@ -1190,9 +1269,9 @@ private fun ActiveRideBottomSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isPickupLeg) {
-                                "ARRIVING IN ${metrics.remainingMins} MIN • ${formatDistance(metrics.remainingMeters)}"
+                                "${metrics.remainingMins} MIN • ${formatDistance(metrics.remainingMeters)} • ${metrics.speedKmh} km/h"
                             } else {
-                                "GOING TO HOSPITAL • ${metrics.remainingMins} MIN"
+                                "TO HOSPITAL • ${metrics.remainingMins} MIN • ${metrics.trafficLevel}"
                             },
                             color = MidGrey,
                             fontSize = 10.5.sp,

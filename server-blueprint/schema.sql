@@ -55,3 +55,15 @@ CREATE TABLE dispatches_and_invoices (
     paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE TABLE covered_family_members (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    primary_user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+    full_name VARCHAR(120) NOT NULL,
+    relation VARCHAR(40) NOT NULL,
+    age INT,
+    phone_number VARCHAR(20),
+    blood_group VARCHAR(12),
+    medical_conditions TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);

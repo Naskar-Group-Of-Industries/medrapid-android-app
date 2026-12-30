@@ -11,6 +11,7 @@ object LocalStorage {
     private const val KEY_INVOICES = "postpay_invoices_v7"
     private const val KEY_MED_ID = "emergency_medical_id"
     private const val KEY_VOICE_ENABLED = "gta_voice_enabled"
+    private const val KEY_FAMILY_MEMBERS = "covered_family_members_v11"
 
     fun saveUser(context: Context, user: VerifiedUser) {
         val json = JSONObject().apply {
@@ -118,6 +119,7 @@ object LocalStorage {
                 put("bookingId", inv.bookingId)
                 put("invoiceType", inv.invoiceType)
                 put("createdAt", inv.createdAt)
+                put("patientLabel", inv.patientLabel)
                 put("city", inv.city)
                 put("pickup", inv.pickup)
                 put("hospitalName", inv.hospitalName)
@@ -158,6 +160,7 @@ object LocalStorage {
                         bookingId = obj.getString("bookingId"),
                         invoiceType = obj.optString("invoiceType", "DISPATCH"),
                         createdAt = obj.optString("createdAt", "Today"),
+                        patientLabel = obj.optString("patientLabel", "Self"),
                         city = obj.getString("city"),
                         pickup = obj.optString("pickup", ""),
                         hospitalName = obj.getString("hospitalName"),
@@ -195,5 +198,50 @@ object LocalStorage {
     fun isVoiceEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_VOICE_ENABLED, true)
+    }
+
+    fun saveFamilyMembers(context: Context, members: List<FamilyMember>) {
+        val arr = JSONArray()
+        members.forEach { m ->
+            arr.put(JSONObject().apply {
+                put("id", m.id)
+                put("fullName", m.fullName)
+                put("relation", m.relation)
+                put("age", m.age)
+                put("phoneNumber", m.phoneNumber)
+                put("bloodGroup", m.bloodGroup)
+                put("medicalConditions", m.medicalConditions)
+            })
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_FAMILY_MEMBERS, arr.toString())
+            .apply()
+    }
+
+    fun loadFamilyMembers(context: Context): List<FamilyMember> {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_FAMILY_MEMBERS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<FamilyMember>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    FamilyMember(
+                        id = obj.getString("id"),
+                        fullName = obj.getString("fullName"),
+                        relation = obj.optString("relation", "Family"),
+                        age = obj.optString("age", ""),
+                        phoneNumber = obj.optString("phoneNumber", ""),
+                        bloodGroup = obj.optString("bloodGroup", "Not Set"),
+                        medicalConditions = obj.optString("medicalConditions", "None")
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 }

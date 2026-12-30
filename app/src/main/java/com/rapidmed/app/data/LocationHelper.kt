@@ -127,12 +127,13 @@ object LocationHelper {
     @SuppressLint("MissingPermission")
     fun startLiveTracking(
         context: Context,
+        intervalMs: Long = 30000L,
         onUpdate: (ExactGpsFix) -> Unit
     ): () -> Unit {
         val fusedClient = LocationServices.getFusedLocationProviderClient(context)
-        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
-            .setMinUpdateIntervalMillis(2500L)
-            .setMinUpdateDistanceMeters(5f)
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
+            .setMinUpdateIntervalMillis((intervalMs / 2L).coerceAtLeast(5000L))
+            .setMinUpdateDistanceMeters(3f)
             .build()
 
         val callback = object : LocationCallback() {
