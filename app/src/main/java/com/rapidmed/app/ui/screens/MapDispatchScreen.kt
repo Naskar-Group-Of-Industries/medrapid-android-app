@@ -888,7 +888,6 @@ private fun CompactUberBookingSheet(
     onSelectFleet: (AmbulanceTier) -> Unit,
     activePlan: MembershipPlan,
     planUsage: PlanUsageTracker,
-    familyMembers: List<FamilyMember>,
     livePricing: CalculatedDispatchPricing,
     includeNurse: Boolean,
     onToggleNurse: (Boolean) -> Unit,
